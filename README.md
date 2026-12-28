@@ -1,10 +1,17 @@
 # GEMM Handbook
 
-固定 M × N × K = 4096 × 8192 × 8192，实测设备为 H20-3e。
+两条实验线都在 H20-3e 上运行，固定 M × N × K = 4096 × 8192 × 8192。
+
+| 实验线 | 从这里开始 |
+|---|---|
+| Humming W4A8 融合反量化 GEMM | [28 版整核还原与性能主线](W4A8/README.md) · [逐版报告](W4A8/reports/route.md) |
+| FP16 稠密 GEMM | [测试结论](FP16/README.md) · [LeetCUDA 16 版主线](FP16/reports/leet.md) · [Humming 9 版主线](FP16/reports/humming.md) |
+
+## W4A8 融合反量化 GEMM
+
+[从 warp MMA 起步](W4A8/steps/s00_mma.cu)，逐步恢复到 [Humming 原版配置](W4A8/steps/s20_lop.cu)，完整 GEMM 从 10.495 ms 降到 2.071 ms。[反向验证与策略覆盖](W4A8/coverage.md) 单列。
 
 ## FP16 稠密 GEMM
-
-[测试结论](FP16/README.md) · [LeetCUDA 16 版主线](FP16/reports/leet.md) · [Humming 9 版主线](FP16/reports/humming.md)
 
 [LeetCUDA](FP16/leet/README.md) 从 33 个还原版本精简到 **16 个主线文件**，双槽流水和 A 首片预取实测 6.0139 ms。[Humming](FP16/humming/README.md) 从 MMA 到 Stream-K 共 **9 个主线文件**。两条主线均按 ±0.5% 筛选，区间内保留项需有协同或依赖证据。[原版还原和对照](FP16/README.md) 单独存放。
 
