@@ -1,0 +1,4 @@
+interface:
+  display_name: "Kernel 测试报告"
+  short_description: "用 KDA 分析 NCU 报告, 筛选关键指标并按预期收益列出至多六个方向"
+  default_prompt: "用 $kernel-report 分析这个 Kernel, 生成简短测试报告, 按预计性能收益排序, 保持代码不变."
