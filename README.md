@@ -2,6 +2,8 @@
 
 FP16 稠密矩阵乘法，固定 M × N × K = 4096 × 8192 × 8192。实测设备为 H20-3e。
 
+**[18 份主线 kernel 测试报告](docs/reports.md)**　从本版 NCU 指标选下一步优化策略，再看主线和对照实验是否验证了预期。
+
 | 阅读顺序 | 源码 | 文档 |
 |---|---|---|
 | 1. LeetCUDA，从合并读取到 MMA 和异步流水 | [SM80](SM80/) | [五个优化点](docs/SM80/leetcuda.md) · [逐步拆解](docs/SM80/README.md) · [实测](docs/SM80/results.md) |

@@ -1,5 +1,7 @@
 # HGEMM 优化方向 · H20-3e
 
+[逐版报告与 NCU 指标](../reports.md) · [单套寄存器](reports/single_register_buffer.md) · [双套寄存器及 7 个对照](reports/register_double_buffer.md)
+
 ### Kernel 实验 · 三级流水中的寄存器双缓冲
 
 **先看 [单套寄存器](../../SM80/pipeline/single_register_buffer.hpp#L151) 和 [双套寄存器](../../SM80/pipeline/register_double_buffer.hpp#L182) 的区别。** 固定三级共享内存缓冲，交替使用两套矩阵片段后，整核耗时下降 6.69%，加速 1.072×。LeetCUDA 原版已包含这项优化。

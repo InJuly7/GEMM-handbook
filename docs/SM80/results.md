@@ -1,5 +1,7 @@
 # FP16 HGEMM 分组后复测 · H20-3e
 
+[逐版报告与 NCU 指标](../reports.md) · [SIMT 访存](reports/simt_half2.md) · [Tensor Core](reports/mma.md) · [异步流水](reports/cp_async.md) · [LeetCUDA 原版](reports/leetcuda_hgemm.md)
+
 **26 个实现均通过全量校验。** M/N/K 为 4096/8192/8192，SM80、SM90 均已编译，实测使用 SM90。每次对照 cuBLAS FP32 参考值检查 33,554,432 个输出。小整数要求完全一致，均匀随机输入要求相对 L2 不超过 2%。
 
 耗时为三轮共 21 个批均值的中位数。倍速为父实现耗时除以当前耗时，距原版为随机输入相对 LeetCUDA 原版的耗时差。**性能判定**只针对相邻两项，两组输入的正反两轮降幅都超过各自测得的噪声才通过。点击判定可查看明细。
