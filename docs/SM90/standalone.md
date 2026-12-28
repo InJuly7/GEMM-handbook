@@ -1,5 +1,7 @@
 # 从 MMA 到 Humming · 独立 CUDA 实现
 
+> 历史实验。部分版本合并了多项变化。请从 [FP16 单项实验与测试报告](../../FP16/README.md) 查看直接父版、未提速版本及原版覆盖。
+
 **独立测试报告**　[MMA](reports/mma.md) → [WGMMA](reports/wgmma.md) → [Stream-K](reports/stream_k.md) → [M 分组和三个对照](reports/group_m.md)。各页使用补采的 39 passes 数据，原有 3 passes 结果保留在下文。[采样差异与复现](../reports.md#reproduce)
 
 **主线只读 4 个文件**　[mma.cu](../../SM90/standalone/mma.cu#L102) → [wgmma.cu](../../SM90/standalone/wgmma.cu#L68) → [stream_k.cu](../../SM90/standalone/stream_k.cu#L201) → [group_m.cu](../../SM90/standalone/group_m.cu#L201)。每个文件都可单独复制、编译、运行，依赖 CUDA 12.8 和 cuBLAS。先读 `gemm` 的分工，再看 `accumulate` 的三级流水。文件后半段为独立测试。

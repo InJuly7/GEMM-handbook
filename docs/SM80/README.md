@@ -1,5 +1,7 @@
 # SM80 · LeetCUDA FP16 HGEMM
 
+> 历史实验。部分版本合并了多项变化。请从 [FP16 单项实验与测试报告](../../FP16/README.md) 查看直接父版、未提速版本及原版覆盖。
+
 [14 份主线报告](../reports.md) · [从第一版开始读](reports/simt_half2.md) · [直接看 cp.async 的对照](reports/cp_async.md)
 
 **只看一个文件，选 [cp_async.hpp](../../SM80/pipeline/cp_async.hpp)。** 它把合并读取、K 分块、共享内存 swizzle、MMA 和异步拷贝放在同一个循环里。[提交后立即等待](../../SM80/pipeline/cp_async.hpp#L34)，便于先看懂数据流。要看搬运如何跟计算重叠，读 [LeetCUDA 原版](../../SM80/pipeline/leetcuda_hgemm.hpp#L173)。

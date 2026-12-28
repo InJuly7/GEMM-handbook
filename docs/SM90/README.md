@@ -1,5 +1,7 @@
 # 从 register_reuse 到 Humming · H20-3e
 
+> 历史实验。部分版本合并了多项变化。请从 [FP16 单项实验与测试报告](../../FP16/README.md) 查看直接父版、未提速版本及原版覆盖。
+
 **[独立 CUDA 拆解与演进表](standalone.md)**　从 [MMA](../../SM90/standalone/mma.cu) 读到 [WGMMA](../../SM90/standalone/wgmma.cu)、[Stream-K](../../SM90/standalone/stream_k.cu) 和 [M 分组](../../SM90/standalone/group_m.cu)。四个文件分别可用 nvcc 独立编译，随机输入 6.19525 → 3.92246 ms。另有三个还原原版的对照。下文记录早期依赖 Humming 的配置实验。
 
 [后续 KDA 实验](shape.md) 从 `square_stream` 出发。预排 B 时，M 向分组与延后等待一起启用，实测 3.9107 ms，配对降幅约 0.25%。每次重排 B 时，直接写入目标布局让重排加 GEMM 耗时下降 10.84%。

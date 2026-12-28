@@ -1,4 +1,4 @@
 interface:
   display_name: "Kernel 测试报告"
   short_description: "从 NCU 指标推导优化策略，生成逐版报告与对照实验路线总表"
-  default_prompt: "用 $kernel-report 根据本版 NCU 指标设计下一步优化，逐版说明改动、验证标准和实测结果，保留对照实验。"
+  default_prompt: "用 $kernel-report 根据 NCU 指标设计下一步优化，逐版报告实测收益、±0.5% 筛选结果及保留依据，单列对照实验。"
