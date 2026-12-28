@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// mma | parent: vectorized_copy | tensor-core-dispatch
+// 以 m16n8k16 代替 half2 FMA，手动拼接 fragment。
+// LeetCUDA 8cf84d6, kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu
+#pragma once
+
+#include "../instructions.hpp"
+
+__global__ void __launch_bounds__(256) hgemm_mma(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
+    const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
+    const int row = blockIdx.y * 128, col = blockIdx.x * 128;
+    const int wm = (warp % 2) * 64, wn = (warp / 2) * 32;
+    const int m = wm + lane / 4;
+    if (row >= M || col >= N) return;
+    constexpr int STAGES = 1;
+    // Two K=16 panels inside one K=32 stage.
+    extern __shared__ half smem[];
+    half *sa = smem, *sb = smem + STAGES * 4096;
+    constexpr int LDB = 128;
+    auto load_tile = [&](int k, int stage) {
+        const int ar = tid / 2, ak = tid % 2 * 8;
+        const int bk = tid / 16, bn = tid % 16 * 8;
+        const int physical = ak;
+#pragma unroll
+        for (int p = 0; p < 2; ++p) {
+            half *ad = sa + (p * STAGES + stage) * 2048 + ar * 16 + physical;
+            half *bd = sb + (p * STAGES * 16 + stage * 16 + bk) * LDB + bn;
+            const half *as = A + (row + ar) * K + k + p * 16 + ak;
+            const half *bs = B + (k + p * 16 + bk) * N + col + bn;
+            *reinterpret_cast<int4 *>(ad) = *reinterpret_cast<const int4 *>(as);
+            *reinterpret_cast<int4 *>(bd) = *reinterpret_cast<const int4 *>(bs);
+        }
+    };
+    uint32_t acc[4][4][2] = {};
+    auto compute_tile = [&](int stage) {
+#pragma unroll
+        for (int p = 0; p < 2; ++p) {
+            const half *ap = sa + (p * STAGES + stage) * 2048;
+            const half *bp = sb + (p * STAGES + stage) * 16 * LDB;
+            uint32_t ra[4][4], rb[4][2];
+            // Map MMA operands by lane. A is row-major, B needs a pair along K.
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+#pragma unroll
+                for (int h = 0; h < 4; ++h) {
+                    int r = m + 16 * i + (h % 2) * 8, c = (lane % 4) * 2 + (h / 2) * 8;
+                    ra[i][h] = *reinterpret_cast<const uint32_t *>(ap + r * 16 + c);
+                }
+            }
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+#pragma unroll
+                for (int h = 0; h < 2; ++h) {
+                    int r = (lane % 4) * 2 + h * 8, c = wn + 8 * j + lane / 4;
+                    rb[j][h] = __half_as_ushort(bp[r * LDB + c]) | (uint32_t(__half_as_ushort(bp[(r + 1) * LDB + c])) << 16);
+                }
+            }
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+#pragma unroll
+                for (int j = 0; j < 4; ++j) {
+                    HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
+                }
+            }
+        }
+    };
+    for (int k = 0; k < K; k += 32) {
+        load_tile(k, 0);
+        __syncthreads();
+        compute_tile(0);
+        __syncthreads();
+    }
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            int offset = (row + m + 16 * i) * N + col + wn + j * 8 + lane % 4 * 2;
+            *reinterpret_cast<uint32_t *>(C + offset) = acc[i][j][0];
+            *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[i][j][1];
+        }
+    }
+}

@@ -1,0 +1,3 @@
+[submodule "third-party/humming"]
+	path = third-party/humming
+	url = https://github.com/vllm-project/humming.git

@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// vectorized_copy | parent: smem_tiling | vectorized-load-store
+// 按每线程 16 字节搬运，减少全局读与共享写指令。
+// LeetCUDA 8cf84d6, kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu
+#pragma once
+
+#include "../instructions.hpp"
+
+__global__ void __launch_bounds__(256)
+    hgemm_vectorized_copy(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
+    const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
+    const int row = blockIdx.y * 128, col = blockIdx.x * 128;
+    const int wm = (warp % 2) * 64, wn = (warp / 2) * 32;
+    const int m = wm + lane / 4;
+    if (row >= M || col >= N) return;
+    // Two K=16 panels inside one K=32 stage.
+    extern __shared__ half smem[];
+    half *sa = smem, *sb = smem + 4096;
+    constexpr int LDB = 128;
+    half2 acc[8][4] = {};
+    for (int k = 0; k < K; k += 32) {
+        const int ar = tid / 2, ak = tid % 2 * 8;
+        const int bk = tid / 16, bn = tid % 16 * 8;
+        const int physical = ak;
+#pragma unroll
+        for (int p = 0; p < 2; ++p) {
+            half *ad = sa + p * 2048 + ar * 16 + physical;
+            half *bd = sb + (p * 16 + bk) * LDB + bn;
+            const half *as = A + (row + ar) * K + k + p * 16 + ak;
+            const half *bs = B + (k + p * 16 + bk) * N + col + bn;
+            *reinterpret_cast<int4 *>(ad) = *reinterpret_cast<const int4 *>(as);
+            *reinterpret_cast<int4 *>(bd) = *reinterpret_cast<const int4 *>(bs);
+        }
+        __syncthreads();
+#pragma unroll 4
+        for (int t = 0; t < 32; ++t) {
+            half2 b[4];
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                const int n = wn + 8 * j + lane % 4 * 2;
+                b[j] = *reinterpret_cast<const half2 *>(&sb[t * LDB + n]);
+            }
+#pragma unroll
+            for (int i = 0; i < 8; ++i) {
+                half2 a = __half2half2(sa[(t / 16) * 2048 + (m + i * 8) * 16 + t % 16]);
+#pragma unroll
+                for (int j = 0; j < 4; ++j) acc[i][j] = __hfma2(a, b[j], acc[i][j]);
+            }
+        }
+        __syncthreads();
+    }
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            const int n = wn + 8 * j + lane % 4 * 2;
+            *reinterpret_cast<half2 *>(C + (row + m + i * 8) * N + col + n) = acc[i][j];
+        }
+    }
+}
