@@ -1,12 +1,11 @@
 ---
 name: kernel-report
-description: 生成可嵌入章节的 NVIDIA Kernel 测试报告. 用于采集 Nsight Compute 指标, 用 KDA kernel-profiling 解读 NCU 报告, 比较版本和按预期收益排序优化方向. 只诊断, 不实现优化.
+description: 用 Nsight Compute 和 KDA 诊断 NVIDIA Kernel，生成独立测试报告、逐版优化路线或章节短报。从本版 NCU 指标推导下一版和对照实验的设计，核对实测收益。只诊断，不改 Kernel。
 ---
 
 # Kernel 测试报告
 
-1. 固定输入, shape, dtype, 设备, 构建和目标 launch. 可分析单版或父子版. 先确认正确性和独立计时证据, 只有 NCU 时标出缺失项.
-2. 按[采集和判断方法](references/profiling.md)使用 `third-party/kda/skills/kernel-profiling` 和 [analyze.py](scripts/analyze.py). 从当前 KDA 读取完整指标清单, 检查各版覆盖率, 补采可用缺项, 保留原始证据.
-3. 依据本次优化假设或主瓶颈挑选少量直接指标与代价指标. 结合指令, 热点和反证, 区分观测, 推断及待验证问题.
-4. 用[短报告模板](assets/report.md)输出中文 Markdown 片段. 按预计整核耗时降幅从高到低列 **0-6 个**方向, 注明依据, 置信度和验证方法. 证据不足时少列或不列.
-5. 到报告为止. 仅使用 KDA 的 profiling 工具, 不运行搜索, 调优, 提交或优化工作流, 不修改 Kernel, 不执行建议的改写.
+1. 固定负载、设备、构建和目标 launch。先核对正确性与独立计时，缺失时明确标注。按[采集与判断方法](references/profiling.md)用 KDA 和 [analyze.py](scripts/analyze.py)检查热点与指标覆盖，补采可用缺项，保留原始证据。
+2. 默认用[独立报告模板](assets/mainline.md)，每个主线 Kernel 一页。先从本版指标推导改动和验证标准，再回看下一版与对照。多版另用[路线总表模板](assets/roadmap.md)串联各页。仅需章节片段时用[短报告模板](assets/report.md)。
+3. 用简洁中文。正文突出关键差距，分组表保留相关指标。未测方向按预计整核收益排序，列 0–6 项，写明依据、置信度与验证方法。证据不足就说明缺什么。
+4. 只使用 KDA 的 profiling 工具。到报告为止，不执行搜索、调优、提交或 Kernel 改写。
