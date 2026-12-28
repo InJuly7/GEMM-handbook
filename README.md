@@ -1,8 +1,20 @@
 # GEMM Handbook
 
-FP16 稠密矩阵乘法，固定 M × N × K = 4096 × 8192 × 8192。实测设备为 H20-3e。
+固定 M × N × K = 4096 × 8192 × 8192，实测设备为 H20-3e。
 
-**[18 份主线 kernel 测试报告](docs/reports.md)**　从本版 NCU 指标选下一步优化策略，再看主线和对照实验是否验证了预期。
+## FP16 稠密 GEMM
+
+[测试结论](FP16/README.md) · [LeetCUDA 16 版主线](FP16/reports/leet.md) · [Humming 9 版主线](FP16/reports/humming.md)
+
+[LeetCUDA](FP16/leet/README.md) 从 33 个还原版本精简到 **16 个主线文件**，双槽流水和 A 首片预取实测 6.0139 ms。[Humming](FP16/humming/README.md) 从 MMA 到 Stream-K 共 **9 个主线文件**。两条主线均按 ±0.5% 筛选，区间内保留项需有协同或依赖证据。[原版还原和对照](FP16/README.md) 单独存放。
+
+```bash
+PROFILE=0 bash FP16/tools/run.sh leet FP16/leet/mainline/p06_mma.cu
+```
+
+### 历史实现与配置实验
+
+下表保留原来的 [18 份报告](docs/reports.md)。部分旧版本合并了多个变化，单项收益以新版配对实验为准。
 
 | 阅读顺序 | 源码 | 文档 |
 |---|---|---|
@@ -10,7 +22,7 @@ FP16 稠密矩阵乘法，固定 M × N × K = 4096 × 8192 × 8192。实测设�
 | 2. Humming，从 MMA 到 WGMMA 和 Stream-K | [SM90/standalone](SM90/standalone/) | [独立 CUDA 主线与对照](docs/SM90/standalone.md) |
 | 3. 对照 Humming 框架的实际配置 | [SM90](SM90/) | [配置实验](docs/SM90/README.md) · [KDA 分析](docs/SM90/shape.md) |
 
-## 运行
+### 运行旧版 FP16 实验
 
 在项目根目录执行。第一条列出实现，第二条使用 CUDA Toolkit 和 cuBLAS 编译并测试单个 kernel。
 
@@ -23,7 +35,7 @@ bash tools/SM80/test.sh test cp_async
 
 ## 可选依赖
 
-- 复现 Humming 框架实验时，在项目根目录执行 `git submodule update --init third-party/humming`，取回固定版本的源码。
+- 运行新版 FP16 Humming 程序或复现框架实验时，在项目根目录执行 `git submodule update --init third-party/humming`，取回固定版本的源码。
 - 分析 NCU 报告需要 [KDA](https://github.com/NVlabs/kda)，校验优化策略需要 [kernel-opt-handbook](https://github.com/InJuly7/kernel-opt-handbook)。[third-party](third-party/) 中的两个相对链接分别指向项目根目录外的 `../kda` 和 `../kernel-opt-handbook`。
 
 文档中的 `codex-output/` 链接指向本地实验记录。Git 忽略该目录，复测方法见各章。
