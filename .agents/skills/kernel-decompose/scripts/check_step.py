@@ -3,8 +3,12 @@
 import argparse
 import json
 import math
+from fractions import Fraction
 from pathlib import Path
-from statistics import median
+from statistics import mean, median
+
+
+LIMIT = Fraction(1, 200)
 
 
 def require(condition, message):
@@ -21,10 +25,19 @@ def timing(row, side):
     values = row[side + "_us"]
     require(isinstance(values, list) and len(values) >= 3 and
             all(number(x) and x > 0 for x in values), f"{side} 至少需要三组有效正耗时")
-    return median(values)
+    # Preserve decimal samples through the ratio and the two-round mean.
+    return median(Fraction(str(x)) for x in values)
 
 
-def check(path, catalog, cases):
+def screening(gain):
+    if abs(gain) <= LIMIT:
+        return "±0.5% 内，默认移入实验"
+    if gain < 0:
+        return "回退，默认移入实验"
+    return "超过 +0.5%，主线候选"
+
+
+def check(path, catalog, cases, target_case=None):
     edge = json.loads(path.read_text())
     lessons = json.loads(catalog.read_text())["lessons"]
     lesson = next((x for x in lessons if x["id"] == edge["strategy"]), None)
@@ -36,28 +49,38 @@ def check(path, catalog, cases):
             and parent.read_bytes() != child.read_bytes(), "源文件为空, 相同或共用")
     require(isinstance(edge["cases"], dict) and set(cases) <= edge["cases"].keys(),
             "缺少必测输入")
+    require(target_case is None or target_case in cases, "目标输入必须列入 --case")
     passed = True
     for name, case in edge["cases"].items():
         noise, rounds = case["noise"], case["rounds"]
         require(number(noise) and 0 <= noise < 1, "噪声应为 [0, 1) 内的小数")
         require(isinstance(rounds, list) and len(rounds) >= 2, "缺少独立复测")
+        gains = []
         for idx, row in enumerate(rounds, 1):
             a, b = timing(row, "parent"), timing(row, "child")
-            ok = b < a * (1 - noise)
+            gain = 1 - b / a
+            gains.append(gain)
+            ok = gain > Fraction(str(noise))
             passed &= ok
-            print(f"{name} #{idx}  {a:g} -> {b:g} us  {a/b:.5f}x  "
-                  f"耗时降幅 {(a-b)/a:.3%}  噪声 {noise:.3%}  {'通过' if ok else '未通过'}")
-    require(passed, "至少一轮未超过噪声, 不能进入主线")
+            print(f"{name} #{idx}  {float(a):g} -> {float(b):g} us  {float(a/b):.5f}x  "
+                  f"耗时降幅 {float(gain):.3%}  噪声 {noise:.3%}  {'通过' if ok else '未通过'}")
+        if name == target_case:
+            require(len(gains) == 2, "主线筛选需要目标输入的正序和逆序两轮")
+            target_gain = mean(gains)
+    if target_case is not None:
+        print(f"{target_case} 平均节时 {float(target_gain):+.6%}  {screening(target_gain)}")
+    require(passed, "至少一轮未超过噪声，保留该版本，不计为稳定加速")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step", type=Path)
     parser.add_argument("--case", action="append", required=True)
+    parser.add_argument("--target-case", help="另按指定必测输入的正逆两轮平均节时筛选主线")
     parser.add_argument("--catalog", type=Path,
                         default=Path("third-party/kernel-opt-handbook/curriculum.json"))
     args = parser.parse_args()
     try:
-        check(args.step, args.catalog, args.case)
+        check(args.step, args.catalog, args.case, args.target_case)
     except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
         parser.error(str(exc))
