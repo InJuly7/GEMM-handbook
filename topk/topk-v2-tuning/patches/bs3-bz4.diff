@@ -1,0 +1,89 @@
+--- bs3
++++ bz4
+@@ -657,7 +657,7 @@
+   };
+   constexpr uint32_t stripes=3;
+   const uint32_t pad=(4u-head)&3u;
+-  if (narrow && skip && length+pad<=stripes*4*threads && limit>=2047u) {
++  if (narrow && skip && length+pad<=stripes*4*threads && limit>=4095u) {
+     const uint32_t upper=threshold+limit;
+     // Reuse the histogram initialization barrier to share one wave's decision.
+     if (tx<64) {
+@@ -670,10 +670,12 @@
+   #pragma unroll
+       for (uint32_t j=0;j<4;++j) {
+         const auto distance=upper-radix_key(probes[j]);
+-        coverage+=__popcll(__ballot(distance<2048));
++        coverage+=__popcll(__ballot(distance<4096));
+       }
+       if (!tx) smem.digit=coverage*length>=128u*ties_left;
+     }
++    // At most 12288 valid values contribute, so low counts never carry.
++    static_assert(4*threads*stripes<65536);
+     smem.packed[tx]=smem.packed[tx+threads]=0;
+     __syncthreads();
+     if (smem.digit) {
+@@ -689,20 +691,31 @@
+           cache[s][j]=ix<length ? in[physical(ix)] : -__uint_as_float(0x7f800000u);
+         }
+       }
++    }
++#pragma unroll
++    for (uint32_t s=0;s<stripes;++s) {
+ #pragma unroll
+       for (uint32_t j=0;j<4;++j) {
+         const uint32_t d=upper-radix_key(cache[s][j]);
+-        if (d<2048) atomicAdd(smem.packed+d,1u);
+-      }
+-    }
+-    __syncthreads();
+-    const auto first=smem.packed[2*tx],second=smem.packed[2*tx+1];
+-    const auto rank=cache_rank(first+second,smem.sums);
++        if (d<4096) atomicAdd(smem.packed+(d>>1),1u<<((d&1u)*16));
++      }
++    }
++    __syncthreads();
++    const auto a=smem.packed[2*tx], b=smem.packed[2*tx+1];
++    // Four half-counts combined cannot reach 65536.
++    const auto folded=a+b;
++    const uint32_t total=(folded&65535u)+(folded>>16);
++    const auto rank=cache_rank(total,smem.sums);
+     if (rank.total>=ties_left) {
+-      if (rank.before<ties_left && rank.before+first+second>=ties_left) {
+-        const bool next=rank.before+first<ties_left;
+-        smem.digit=upper-(2*tx+uint32_t(next));
+-        smem.remaining=ties_left-rank.before-(next ? first : 0u);
++      const uint32_t local=ties_left-rank.before;
++      if (local && local<=total) {
++        const uint32_t left=(a&65535u)+(a>>16);
++        const bool right=local>left;
++        const auto first=(right ? b : a)&65535u;
++        const uint32_t residual=local-(right ? left : 0u);
++        const bool second=residual>first;
++        smem.digit=upper-(4*tx+2*uint32_t(right)+uint32_t(second));
++        smem.remaining=residual-(second ? first : 0u);
+       }
+       __syncthreads();
+       const float cut=__uint_as_float(smem.digit^mask);
+@@ -748,9 +761,18 @@
+       }
+       __syncthreads();
+       static_assert(k==threads*2);
+-#pragma unroll
+-      for (uint32_t p=tx;p<k;p+=threads)
+-        out[p]=offset+static_cast<int32_t>(physical(uint32_t(indices[p])));
++      // Exactly two 16-bit logical positions per 32-bit LDS word.
++      const auto pair_word=smem.packed[tx];
++      const int32_t result[2]={
++        offset+static_cast<int32_t>(physical(pair_word&65535u)),
++        offset+static_cast<int32_t>(physical(pair_word>>16))};
++      if (!(reinterpret_cast<uintptr_t>(out)&7u)) {
++        auto* aligned=__builtin_assume_aligned(out+2*tx,8);
++        __builtin_memcpy(aligned,result,sizeof(result));
++      } else {
++        out[2*tx]=result[0];
++        out[2*tx+1]=result[1];
++      }
+       return;
+     }
+     }

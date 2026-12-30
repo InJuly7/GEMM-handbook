@@ -1,0 +1,26 @@
+--- a/b37.cu
++++ b/b37.cu
+@@ -1184,22 +1184,7 @@
+           if (bin != hot) { ++missed; higher += bin>hot; stash(bin,idx); }
+         }
+       };
+-      const auto full = problem.seq_len / kVecSize;
+-      const auto tail = full * kVecSize;
+-      uint32_t vi = tx;
+-      vec_t next, ahead;
+-      if (vi < full) next.load(problem.in, vi);
+-      if (vi + kBlockSize < full) ahead.load(problem.in, vi + kBlockSize);
+-      while (vi < full) {
+-        const auto cur = next;
+-        const auto start = vi * kVecSize;
+-        vi += kBlockSize;
+-        if (vi < full) next = ahead;
+-        if (vi + kBlockSize < full) ahead.load(problem.in, vi + kBlockSize);
+-#pragma unroll
+-        for (uint32_t j = 0; j < kVecSize; ++j) visit(cur[j], start + j);
+-      }
+-      if (tx < problem.seq_len - tail) visit(problem.in[tail + tx], tail + tx);
++      for_each_input(problem.in, problem.seq_len, visit);
+       // Modulo-2^32 addition is order independent. Add the row length once
+       // and subtract only non-hot items; the final counter is in [0,length].
+       const uint32_t delta = (tx==0 ? problem.seq_len-left_skip : 0u) - missed;

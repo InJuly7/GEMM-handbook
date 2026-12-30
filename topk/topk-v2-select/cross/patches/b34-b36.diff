@@ -1,0 +1,21 @@
+--- a/b34.cu
++++ b/b34.cu
+@@ -1,6 +1,6 @@
+-// hipcc -O3 -std=c++20 --offload-arch=gfx938 b34.cu -o test && ./test C
++// hipcc -O3 -std=c++20 --offload-arch=gfx938 b36.cu -o test && ./test C
+ // DTK 26.04.1. SGLang 236bc3a6ced0abc3bb79f025cdd46e0946796759 vs 9a0f4fa266. Apache-2.0.
+-// b34 | b31: initialize bounds with counters
++// b36 | b32: initialize bounds before reduced pass
+ // Upstream credits: vLLM persistent_topk.cuh and FlashInfer topk.cuh.
+ #include <hip/hip_runtime.h>
+ #include <hip/hip_fp16.h>
+@@ -1204,7 +1204,8 @@
+         for (uint32_t j = 0; j < kVecSize; ++j) visit(cur[j], start + j);
+       }
+       if (tx < problem.seq_len - tail) visit(problem.in[tail + tx], tail + tx);
+-      if (hits) atomicAdd(&smem->histogram[hot], hits);
++      const auto total = warp::reduce_sum(hits);
++      if (tx % kWarpSize == 0 && total) atomicAdd(&smem->histogram[hot], total);
+       if (higher) atomicAdd(&smem->count_gt,higher);
+     } else {
+       for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {

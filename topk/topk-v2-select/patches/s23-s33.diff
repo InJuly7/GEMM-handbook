@@ -1,0 +1,42 @@
+--- a/s23.cu
++++ b/s23.cu
+@@ -965,17 +965,25 @@
+     PDLWaitPrimary<kUsePDL>();
+ 
+     // Phase 1: Load and build histogram
+-    const auto m = extract_coarse_bin<kHistBits, true>(problem.in[left_skip + (problem.seq_len - left_skip) / 2]);
+-    const auto n = extract_coarse_bin<kHistBits, true>(problem.in[left_skip + (problem.seq_len - left_skip) / 2 + 1]);
++    // Distribute probes over the valid interval, including misaligned rows.
++    const auto quarter = (problem.seq_len - left_skip) / 4;
++    const auto x = problem.in[left_skip + quarter];
++    const auto y = problem.in[left_skip + 2 * quarter];
++    const auto z = problem.in[left_skip + 3 * quarter];
++    const auto bx = extract_coarse_bin<kHistBits, true>(x);
++    const auto by = extract_coarse_bin<kHistBits, true>(y);
++    const auto bz = extract_coarse_bin<kHistBits, true>(z);
+     const auto candidate = extract_coarse_bin<kHistBits, true>(problem.in[left_skip]);
+-    if (m == n) {
+-      const auto hot = m;
++    const auto hot = bx == by ? bx : bz;
++    const bool common = bx == by || bx == bz || by == bz;
++    if (common) {
++      const auto sample = bx == by ? x : z;
+       uint32_t hits = 0;
+       for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
+         if constexpr (kExactLowIdx) {
+           if (idx < left_skip) return;
+         }
+-        if (__float_as_uint(val) == __float_as_uint(problem.in[left_skip + (problem.seq_len - left_skip) / 2])) { ++hits; return; }
++        if (__float_as_uint(val) == __float_as_uint(sample)) { ++hits; return; }
+       const auto bin = extract_coarse_bin<kHistBits, kExactLowIdx>(val);
+         if (bin == hot) ++hits;
+         else {
+@@ -1000,7 +1008,7 @@
+       return;
+ 
+     // This histogram entry is read only before reusing the union.
+-    const bool complete = m == n && candidate != m && candidate == smem->threshold_bin && smem->count_above == 0 &&
++    const bool complete = common && candidate != hot && candidate == smem->threshold_bin && smem->count_above == 0 &&
+                           smem->histogram[candidate] == problem.topk;
+     __syncthreads();
+     if (complete) return;

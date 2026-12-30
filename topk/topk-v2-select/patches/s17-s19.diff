@@ -1,0 +1,12 @@
+--- a/s17.cu
++++ b/s17.cu
+@@ -895,7 +895,8 @@
+       const uint32_t idx = tail_start + tx - (kBlockSize - tail);
+       count_bin(problem.in[idx], idx);
+     }
+-    if (hits) atomicAdd(&smem->histogram[hot], hits);
++    const auto total = warp::reduce_sum(hits);
++    if (tx % kWarpSize == 0) atomicAdd(&smem->histogram[hot], total);
+     __syncthreads();
+ 
+     // Phase 2: Find the threshold bin

@@ -1,0 +1,20 @@
+--- ck3
++++ ck5
+@@ -714,7 +714,7 @@
+       const uint32_t quota=smem.remaining;
+       auto* bytes=reinterpret_cast<unsigned char*>(smem.packed);
+ #pragma unroll
+-      for (uint32_t s=0;s<4;++s) {
++      for (uint32_t s=0;s<stripes;++s) {
+         uint32_t v=0;
+         if (s<stripes && (s*threads+tx)*4<length+pad) {
+ #pragma unroll
+@@ -730,7 +730,7 @@
+         v=(v&0x000f000fu) | ((v>>4)&0x00f000f0u);
+         return (v&255u) | ((v>>8)&0xff00u);
+       };
+-      const auto z=smem.packed[tx];
++      const auto z=tx<stripes*threads/4 ? smem.packed[tx] : 0u;
+       auto eq=compact(z);
+       const auto gt=compact(z>>4);
+       const auto both=cache_rank(__popc(eq)+(__popc(gt)<<16),smem.sums);

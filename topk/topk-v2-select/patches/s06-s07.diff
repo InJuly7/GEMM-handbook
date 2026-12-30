@@ -1,0 +1,14 @@
+--- a/s06.cu
++++ b/s06.cu
+@@ -965,8 +965,9 @@
+     // Phase 1: Load and build histogram
+     const auto m = extract_coarse_bin<kHistBits, true>(problem.in[left_skip + (problem.seq_len - left_skip) / 2]);
+     const auto n = extract_coarse_bin<kHistBits, true>(problem.in[left_skip + (problem.seq_len - left_skip) / 2 + 1]);
+-    if (m == n) {
+-      const auto hot = m;
++    const auto t = extract_coarse_bin<kHistBits, true>(problem.in[left_skip + (problem.seq_len - left_skip) / 2 + 2]);
++    if (m == n || m == t || n == t) {
++      const auto hot = m == n ? m : t;
+       uint32_t hits = 0;
+       for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
+         if constexpr (kExactLowIdx) {

@@ -1,0 +1,13 @@
+--- a/s39.cu
++++ b/s39.cu
+@@ -984,7 +984,9 @@
+     const auto mask = static_cast<uint32_t>(__ballot(key == first_key));
+     // The first distinct key is a second candidate, not a proof of dominance.
+     const int lane = __popc(mask) >= 16 ? 0 : __ffs(~mask) - 1;
+-    const auto sample = __shfl(probe, lane, 32);
++    const auto alternate = __shfl(probe, 16, 32);
++    const auto first_sample = __shfl(probe, lane, 32);
++    const auto sample = __shfl(key, 16, 32) == __shfl(key, lane, 32) ? alternate : first_sample;
+     const auto hot = __shfl(key, lane, 32);
+     const bool common = __popc(static_cast<uint32_t>(__ballot(key == hot))) >= 16;
+     const auto candidate = extract_coarse_bin<kHistBits, true>(problem.in[left_skip]);

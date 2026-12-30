@@ -1,0 +1,24 @@
+--- bu1
++++ bz0
+@@ -744,12 +744,20 @@
+         for (uint32_t j=before;j<quota;++j) rest&=rest-1;
+         eq^=rest;
+       }
++      static_assert(stripes*4*threads<=65536);
++      using Index16 [[gnu::may_alias]] = uint16_t;
++      auto* indices=reinterpret_cast<Index16*>(smem.packed);
+       auto word=eq|gt;
+       while (word) {
+         const uint32_t i=16*tx+__ffs(word)-1-pad;
+-        out[pos++]=offset+static_cast<int32_t>(physical(i));
++        indices[pos++]=static_cast<uint16_t>(i);
+         word&=word-1;
+       }
++      __syncthreads();
++      static_assert(k==threads*2);
++#pragma unroll
++      for (uint32_t p=tx;p<k;p+=threads)
++        out[p]=offset+static_cast<int32_t>(physical(uint32_t(indices[p])));
+       return;
+     }
+     }

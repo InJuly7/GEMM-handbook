@@ -1,0 +1,24 @@
+--- bz2
++++ bz4
+@@ -761,9 +761,18 @@
+       }
+       __syncthreads();
+       static_assert(k==threads*2);
+-#pragma unroll
+-      for (uint32_t p=tx;p<k;p+=threads)
+-        out[p]=offset+static_cast<int32_t>(physical(uint32_t(indices[p])));
++      // Exactly two 16-bit logical positions per 32-bit LDS word.
++      const auto pair_word=smem.packed[tx];
++      const int32_t result[2]={
++        offset+static_cast<int32_t>(physical(pair_word&65535u)),
++        offset+static_cast<int32_t>(physical(pair_word>>16))};
++      if (!(reinterpret_cast<uintptr_t>(out)&7u)) {
++        auto* aligned=__builtin_assume_aligned(out+2*tx,8);
++        __builtin_memcpy(aligned,result,sizeof(result));
++      } else {
++        out[2*tx]=result[0];
++        out[2*tx+1]=result[1];
++      }
+       return;
+     }
+     }

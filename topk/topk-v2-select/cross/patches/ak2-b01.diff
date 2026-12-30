@@ -1,0 +1,38 @@
+--- a/ak2.cu
++++ b/ak2.cu
+@@ -1167,7 +1167,7 @@
+       });
+       if (hits) atomicAdd(&smem->histogram[hot], hits);
+     } else if (track) {
+-      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++      const auto visit = [&](float val, uint32_t idx) {
+         if (idx < left_skip) return;
+         if (__float_as_uint(val) != __float_as_uint(sample)) {
+           if (idx < mid) lo = max(lo, idx + 1);
+@@ -1180,7 +1180,25 @@
+           if (bin == hot) ++hits;
+           else stash(bin,idx);
+         } else ++hits;
+-      });
++      };
++      const auto full = problem.seq_len / kVecSize;
++      const auto tail = full * kVecSize;
++      uint32_t vi = tx;
++      vec_t next;
++      if (vi < full) next.load(problem.in, vi);
++      while (vi < full) {
++        const auto cur = next;
++        const auto start = vi * kVecSize;
++        vi += kBlockSize;
++        if (vi < full) next.load(problem.in, vi);
++        const auto ref = __float_as_uint(sample);
++        const auto diff = (__float_as_uint(cur[0]) ^ ref) | (__float_as_uint(cur[1]) ^ ref) |
++                          (__float_as_uint(cur[2]) ^ ref) | (__float_as_uint(cur[3]) ^ ref);
++        if (!diff && start >= left_skip) { hits += kVecSize; continue; }
++#pragma unroll
++        for (uint32_t j = 0; j < kVecSize; ++j) visit(cur[j], start + j);
++      }
++      if (tx < problem.seq_len - tail) visit(problem.in[tail + tx], tail + tx);
+       if (hits) atomicAdd(&smem->histogram[hot], hits);
+     } else {
+       for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {

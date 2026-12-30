@@ -1,0 +1,46 @@
+--- a/s65.cu
++++ b/s65.cu
+@@ -867,6 +867,7 @@
+     // Phase 1: load full vectors + build histogram
+     const auto pivot = problem.in[left_skip + (problem.seq_len - left_skip) / 2];
+     const auto hot = extract_coarse_bin<kHistBits, true>(pivot);
++    uint32_t saved[kLocalVecs][kVecSize];
+     vec_t local_vecs[kLocalVecs];
+ #pragma unroll
+     for (uint32_t i = 0; i < kLocalVecs; ++i) {
+@@ -883,11 +884,10 @@
+     }
+     const auto histogram = [&]<bool enabled>() {
+       uint32_t hits = 0;
+-      const auto count_bin = [&](float val, uint32_t idx) {
++      const auto count_bin = [&](uint32_t bin, uint32_t idx) {
+         if constexpr (kExactLowIdx) {
+           if (idx < left_skip || idx >= problem.seq_len) return;
+         }
+-        const auto bin = extract_coarse_bin<kHistBits, true>(val);
+         if (enabled && bin == hot) ++hits;
+         else atomicAdd(&smem->histogram[bin], 1);
+       };
+@@ -896,8 +896,11 @@
+         const auto vi = tx + kBlockSize * i;
+         if (vi * kVecSize >= problem.seq_len) break;
+   #pragma unroll
+-        for (uint32_t j = 0; j < kVecSize; ++j)
+-          count_bin(local_vecs[i][j], vi * kVecSize + j);
++        for (uint32_t j = 0; j < kVecSize; ++j) {
++          const auto key = extract_coarse_bin<kHistBits, true>(local_vecs[i][j]);
++          saved[i][j] = key;
++          count_bin(key, vi * kVecSize + j);
++        }
+       }
+       if constexpr (enabled) {
+         const auto total = warp::reduce_sum(hits);
+@@ -928,7 +931,7 @@
+         const auto idx = vi * kVecSize + j;
+         if (idx < left_skip || idx >= problem.seq_len) continue;
+         const auto v = local_vecs[i][j];
+-        const auto bin = extract_coarse_bin<kHistBits, true>(v);
++        const auto bin = saved[i][j];
+         if (!complete && bin == threshold) {
+           const auto slot = atomicAdd(&smem->count_eq, 1);
+           smem->tie.values[slot] = {v, idx};

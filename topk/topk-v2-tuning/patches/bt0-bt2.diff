@@ -1,0 +1,17 @@
+--- bt0
++++ bt2
+@@ -1307,9 +1307,11 @@
+     const auto secondary = __shfl(key,second_lane,64);
+     const auto n1 = __popcll(votes);
+     const auto n2 = __popcll(__ballot(key == secondary && secondary != primary));
+-    const auto second=__shfl(__float_as_uint(value),10,64);
+-    const auto third=__shfl(__float_as_uint(value),11,64);
+-    const auto chosen=(second==third && __shfl(key,10,64)==primary) ? 10 : 8;
++    const auto bits=__float_as_uint(value);
++    const auto next=__shfl_xor(bits,1,64);
++    // Only even lanes (0,2,...,30) start disjoint pairs in a probe group.
++    const auto pairs=uint32_t(__ballot(bits==next && key==primary))&0x55555555u;
++    const auto chosen=(pairs&256u || !pairs) ? 8 : __ffs(pairs)-1;
+     const auto anchor = n1 >= n2 ? chosen : second_lane;
+     const auto other = n1 >= n2 ? secondary : primary;
+     const auto hot = n1 >= n2 ? primary : secondary;

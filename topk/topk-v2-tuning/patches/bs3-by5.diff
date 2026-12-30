@@ -1,0 +1,22 @@
+--- bs3
++++ by5
+@@ -662,8 +662,8 @@
+     // Reuse the histogram initialization barrier to share one wave's decision.
+     if (tx<64) {
+       const auto lane=tx%64;
+-      const auto pivot=(2*(lane/16)+1)*(length/8);
+-      const auto i=((pivot+pad)&~3u)-pad+4*(lane%16);
++      const auto pivot=(2*(lane/1)+1)*length/128;
++      const auto i=((pivot+pad)&~3u)-pad+4*(lane%1);
+       AlignedVector<float,4> probes;
+       probes.load(in+physical(i));
+       uint32_t coverage=0;
+@@ -672,7 +672,7 @@
+         const auto distance=upper-radix_key(probes[j]);
+         coverage+=__popcll(__ballot(distance<2048));
+       }
+-      if (!tx) smem.digit=coverage*length>=128u*ties_left;
++      if (!tx) smem.digit=coverage*length>=288u*ties_left;
+     }
+     smem.packed[tx]=smem.packed[tx+threads]=0;
+     __syncthreads();

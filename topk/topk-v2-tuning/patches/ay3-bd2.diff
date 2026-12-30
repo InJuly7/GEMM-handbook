@@ -1,0 +1,20 @@
+--- ay3
++++ bd2
+@@ -1349,8 +1349,15 @@
+         const auto cur=next;
+         if (vi+kBlockSize<full) next=ahead;
+         if (vi+2*kBlockSize<full) ahead.load(problem.in,vi+2*kBlockSize);
+-#pragma unroll
+-        for (uint32_t j=0;j<kVecSize;++j) visit(cur[j],vi*kVecSize+j);
++        const uint64_t pair=uint64_t(__float_as_uint(sample))*0x100000001ull;
++        uint64_t halves[2];
++        __builtin_memcpy(halves,&cur,sizeof(halves));
++        const bool same=vi*kVecSize>=left_skip && halves[0]==pair && halves[1]==pair;
++        if (same) hits+=kVecSize;
++        else {
++#pragma unroll
++          for (uint32_t j=0;j<kVecSize;++j) visit(cur[j],vi*kVecSize+j);
++        }
+       }
+       if (tx<problem.seq_len-tail) visit(problem.in[tail+tx],tail+tx);
+       const auto total=warp::reduce_sum(hits);

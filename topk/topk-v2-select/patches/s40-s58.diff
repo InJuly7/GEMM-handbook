@@ -1,0 +1,99 @@
+--- a/s40.cu
++++ b/s40.cu
+@@ -750,7 +750,7 @@
+   }
+ 
+   // Return true when the row has been marked for repair.
+-  template <bool kExactLowIdx = false>
++  template <bool kExactLowIdx = false, bool kFlagComplete = false>
+   SGL_DEVICE static bool
+   find_threshold(const uint32_t topk, const uint32_t seq_len, Smem* smem, int32_t* out = nullptr) {
+     const auto tx = threadIdx.x;
+@@ -783,7 +783,8 @@
+       const auto above = seq_len - prefix_sum;
+       if (above < topk && above + orig[i] >= topk) {
+         smem->threshold_bin = tx * kItems + i;
+-        smem->count_above = above;
++        // The top bit means every item in the threshold bin wins.
++        smem->count_above = above | (kFlagComplete && above + orig[i] == topk ? 0x80000000u : 0u);
+         if constexpr (kExactLowIdx) {
+           // The collect pass cannot fit this bucket. Carry the bin and
+           // one-based rank through unused output slots, even in scan mode.
+@@ -840,7 +841,7 @@
+   using Smem = typename TopKRadixBase<12>::Smem;
+ 
+   template <bool kUsePDL, bool kExactLowIdx = false>
+-  SGL_DEVICE static void forward(const TopKProblem problem, void* _smem, uint32_t left_skip = 0) {
++  SGL_DEVICE static bool forward(const TopKProblem problem, int32_t* output, void* _smem, uint32_t left_skip = 0) {
+     const auto tx = threadIdx.x;
+     const auto smem = static_cast<Smem*>(_smem);
+ 
+@@ -902,9 +903,45 @@
+     __syncthreads();
+ 
+     // Phase 2: Find the threshold bin
+-    if (find_threshold<kExactLowIdx>(problem.topk, problem.seq_len - (kExactLowIdx ? left_skip : 0), smem, problem.out))
+-      return;
+-
++    if (find_threshold<kExactLowIdx, true>(problem.topk, problem.seq_len - (kExactLowIdx ? left_skip : 0), smem, problem.out))
++      return false;
++
++    const uint32_t tagged = smem->count_above;
++    const bool complete = (tagged >> 31) != 0;
++    if (complete) {
++      // The histogram proves that all equal scores fit the tie storage.
++      const auto threshold = smem->threshold_bin;
++      uint32_t local[kLocalVecs] = {};
++  #pragma unroll
++      for (uint32_t i = 0; i < kLocalVecs; ++i) {
++        const auto vi = tx + kBlockSize * i;
++  #pragma unroll
++        for (uint32_t j = 0; j < kVecSize; ++j) {
++          const auto idx = vi * kVecSize + j;
++          if (idx < left_skip || idx >= problem.seq_len) continue;
++          const auto v = vi < num_full ? local_vecs[i][j] : problem.in[idx];
++          const auto bin = extract_coarse_bin<kHistBits, true>(v);
++          if (bin >= threshold) local[i] |= 1u << j;
++        }
++      }
++      // Vector order is strided in registers and contiguous in LDS.
++      auto* bytes = reinterpret_cast<unsigned char*>(smem->histogram);
++  #pragma unroll
++      for (uint32_t i = 0; i < kLocalVecs; ++i) bytes[tx + kBlockSize * i] = local[i];
++      __syncthreads();
++      using Packed = std::conditional_t<kLocalVecs == 2, uint16_t, uint32_t>;
++      Packed frag;
++      __builtin_memcpy(&frag, bytes + tx * kLocalVecs, sizeof(frag));
++      uint32_t word = frag;
++      auto pos = block_rank(__popc(word), smem->warp_sum).before;
++      while (word) {
++        const uint32_t bit = __ffs(word) - 1;
++        const auto idx = tx * kLocalVecs * 4 + (bit / 8) * 4 + bit % 4;
++        output[pos++] = static_cast<int32_t>(idx) + problem.bias;
++        word &= word - 1;
++      }
++      return true;
++    }
+     // Phase 3: collect raw indices. Exact mode reuses the histogram bins so
+     // rounding at a bin boundary and the signed zeroes agree across both passes.
+     const auto topk = problem.topk;
+@@ -943,6 +980,7 @@
+     // Phase 4: Handle ties.
+     __syncthreads();
+     finish_candidates<kExactLowIdx>(problem, smem);
++    return false;
+   }
+ };
+ 
+@@ -1229,9 +1267,9 @@
+   };
+   __shared__ impl::MaxSmem<Register2::Smem, Register4::Smem, Streaming::Smem> smem;
+   if (problem.seq_len <= Register2::kMaxSeqLen) {
+-    Register2::forward<kPDL, kExactLowIdx>(problem, &smem, rem);
++    if (Register2::forward<kPDL, kExactLowIdx>(problem, out, &smem, rem)) return;
+   } else if (problem.seq_len <= Register4::kMaxSeqLen) {
+-    Register4::forward<kPDL, kExactLowIdx>(problem, &smem, rem);
++    if (Register4::forward<kPDL, kExactLowIdx>(problem, out, &smem, rem)) return;
+   } else {
+     Streaming::forward<kPDL, kExactLowIdx>(problem, &smem, rem);
+   }

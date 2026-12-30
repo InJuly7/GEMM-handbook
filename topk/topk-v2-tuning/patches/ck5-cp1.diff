@@ -1,0 +1,19 @@
+--- ck5
++++ cp1
+@@ -723,14 +723,14 @@
+             v|=(uint32_t(f==cut) | (uint32_t(f>cut)<<4))<<j;
+           }
+         }
+-        bytes[tx+s*threads]=static_cast<unsigned char>(v);
++        if (((tx+s*threads)&~3u)*4<length+pad) bytes[tx+s*threads]=static_cast<unsigned char>(v);
+       }
+       __syncthreads();
+       const auto compact=[](uint32_t v) {
+         v=(v&0x000f000fu) | ((v>>4)&0x00f000f0u);
+         return (v&255u) | ((v>>8)&0xff00u);
+       };
+-      const auto z=tx<stripes*threads/4 ? smem.packed[tx] : 0u;
++      const auto z=16u*tx<length+pad ? smem.packed[tx] : 0u;
+       auto eq=compact(z);
+       const auto gt=compact(z>>4);
+       const auto both=cache_rank(__popc(eq)+(__popc(gt)<<16),smem.sums);

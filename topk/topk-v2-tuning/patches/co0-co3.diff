@@ -1,0 +1,55 @@
+--- co0
++++ co3
+@@ -1301,8 +1301,28 @@
+       smem->count_eq = 0;
+       smem->count_gt = 0;
+     }
++    PDLWaitPrimary<kUsePDL>();
++    if (problem.seq_len>=32768 && tx<64) {
++      constexpr uint32_t edge_size=2046;
++      const auto first=extract_coarse_bin<kHistBits,true>(problem.in[left_skip]);
++      const auto sign_mask=first<0x800 ? ~0u : 0x80000000u;
++      const auto upper=first<4095u ? repair_boundary(first+1)-1u : 0u;
++      bool refine=false;
++      vec_t probe;
++      probe.load(problem.in,problem.seq_len/8+tx%64);
++      uint32_t near=0,repeats=0;
++#pragma unroll
++      for (uint32_t j=0;j<4;++j) {
++        const auto test=__float_as_uint(probe[j]);
++        const auto delta=upper-(test^sign_mask);
++        near+=__popcll(__ballot(delta<edge_size));
++        const auto ref=__shfl(delta,1,64);
++        repeats+=__popcll(__ballot(delta<edge_size && delta==ref));
++      }
++      refine=repeats<80 && uint64_t(near)*problem.seq_len>=128u*problem.topk;
++      if (tx==0) smem->bucket_size=uint32_t(refine);
++    }
+     __syncthreads();
+-    PDLWaitPrimary<kUsePDL>();
+ 
+     // Phase 1: Load and build histogram
+     // Find an exact constant run around the sample. The first K equal
+@@ -1344,21 +1364,7 @@
+     const auto sign_mask=hot<0x800 ? ~0u : 0x80000000u;
+     const auto upper=repair_boundary(hot+1)-1u;
+     const bool regular=(hot>0x040 && hot<0x7c0)||(hot>0x840 && hot<0xfbf);
+-    bool refine=false;
+-    if (regular && track && min(n1,n2)<8 && candidate==hot && problem.seq_len>=32768) {
+-      vec_t probe;
+-      probe.load(problem.in,problem.seq_len/8+tx%64);
+-      uint32_t near=0,repeats=0;
+-#pragma unroll
+-      for (uint32_t j=0;j<4;++j) {
+-        const auto test=__float_as_uint(probe[j]);
+-        const auto delta=upper-(test^sign_mask);
+-        near+=__popcll(__ballot(delta<edge_size));
+-        const auto ref=__shfl(delta,1,64);
+-        repeats+=__popcll(__ballot(delta<edge_size && delta==ref));
+-      }
+-      refine=repeats<80 && uint64_t(near)*problem.seq_len>=128u*problem.topk;
+-    }
++    const bool refine=regular && track && min(n1,n2)<8 && candidate==hot && problem.seq_len>=32768 && smem->bucket_size;
+     if (refine) {
+       uint32_t higher=0;
+       const auto low=repair_boundary(hot);

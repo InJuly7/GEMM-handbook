@@ -1,0 +1,76 @@
+--- a/s40.cu
++++ b/s40.cu
+@@ -867,17 +867,24 @@
+     const uint32_t tail = problem.seq_len - tail_start;
+ 
+     // Phase 1: load full vectors + build histogram
++    const auto register_key = [](float v) -> uint32_t {
++      uint32_t bits = __float_as_uint(v);
++      uint32_t h = __half_as_ushort(__float2half_rn(v));
++      uint32_t key = (h & 0x8000u) ? (h ^ 0xffffu) : (h ^ 0x8000u);
++      if (bits == 0x80000000u) key = 0x8000u;
++      return (bits & 0x7fffffffu) > 0x7f800000u ? 0u : (key >> 4);
++    };
+     const auto pivot = problem.in[left_skip + (problem.seq_len - left_skip) / 2];
+-    const auto hot = extract_coarse_bin<kHistBits, true>(pivot);
++    const auto hot = register_key(pivot);
+     uint32_t hits = 0;
+-    const auto count_bin = [&](float val, uint32_t idx) {
++    const auto count_bin = [&](uint32_t bin, uint32_t idx) {
+       if constexpr (kExactLowIdx) {
+         if (idx < left_skip) return;
+       }
+-      const auto bin = extract_coarse_bin<kHistBits, true>(val);
+       if (bin == hot) ++hits;
+       else atomicAdd(&smem->histogram[bin], 1);
+     };
++    uint32_t saved[kLocalVecs][kVecSize];
+     vec_t local_vecs[kLocalVecs];
+ #pragma unroll
+     for (uint32_t i = 0; i < kLocalVecs; ++i) {
+@@ -890,12 +897,15 @@
+       const auto vi = tx + kBlockSize * i;
+       if (vi >= num_full) break;
+ #pragma unroll
+-      for (uint32_t j = 0; j < kVecSize; ++j)
+-        count_bin(local_vecs[i][j], vi * kVecSize + j);
++      for (uint32_t j = 0; j < kVecSize; ++j) {
++        const auto key = register_key(local_vecs[i][j]);
++        saved[i][j] = key;
++        count_bin(key, vi * kVecSize + j);
++      }
+     }
+     if (tx >= kBlockSize - tail) {
+       const uint32_t idx = tail_start + tx - (kBlockSize - tail);
+-      count_bin(problem.in[idx], idx);
++      count_bin(register_key(problem.in[idx]), idx);
+     }
+     const auto total = warp::reduce_sum(hits);
+     if (tx % kWarpSize == 0) atomicAdd(&smem->histogram[hot], total);
+@@ -911,11 +921,10 @@
+     const auto threshold_bin = smem->threshold_bin;
+     const auto v_hi = coarse_bin_lower_bound<kHistBits>(threshold_bin + 1);
+     const auto v_lo = coarse_bin_lower_bound<kHistBits>(threshold_bin);
+-    const auto collect = [&](float val, uint32_t idx) {
++    const auto collect = [&](float val, uint32_t idx, uint32_t bin) {
+       if constexpr (kExactLowIdx) {
+         if (idx < left_skip) return;
+       }
+-      const auto bin = kExactLowIdx ? extract_coarse_bin<kHistBits, true>(val) : 0;
+       if (kExactLowIdx ? bin > threshold_bin : val >= v_hi) {
+         const auto pos = atomicAdd(&smem->count_gt, 1);
+         if (pos < topk) [[likely]]
+@@ -933,11 +942,11 @@
+       if (vi >= num_full) break;
+ #pragma unroll
+       for (uint32_t j = 0; j < kVecSize; ++j)
+-        collect(local_vecs[i][j], base + j);
++        collect(local_vecs[i][j], base + j, saved[i][j]);
+     }
+     if (tx >= kBlockSize - tail) {
+       const uint32_t idx = tail_start + tx - (kBlockSize - tail);
+-      collect(problem.in[idx], idx);
++      collect(problem.in[idx], idx, register_key(problem.in[idx]));
+     }
+ 
+     // Phase 4: Handle ties.

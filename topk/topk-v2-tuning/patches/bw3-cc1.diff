@@ -1,0 +1,11 @@
+--- bw3
++++ cc1
+@@ -919,7 +919,7 @@
+     uint32_t result[1]={compact(a>>4) | (compact(b>>4)<<16)};
+     const auto count=__popc(tied[0])+(__popc(result[0])<<16);
+     static_assert(span < 65536);
+-    const auto both = block_rank(count, smem.sums);
++    const auto both = cache_rank(count, smem.sums);
+     uint32_t before = both.before & 65535u;
+     const auto used = min(ties_left, both.total & 65535u);
+     const BlockRank rank{(both.before >> 16) + min(before, ties_left), (both.total >> 16) + used};

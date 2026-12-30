@@ -1,0 +1,41 @@
+--- a/s10.cu
++++ b/s10.cu
+@@ -968,7 +968,7 @@
+     if (m == n) {
+       const auto hot = m;
+       uint32_t hits = 0;
+-      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++      const auto visit = [&](float val, uint32_t idx) {
+         if constexpr (kExactLowIdx) {
+           if (idx < left_skip) return;
+         }
+@@ -976,7 +976,28 @@
+       const auto bin = extract_coarse_bin<kHistBits, kExactLowIdx>(val);
+         if (bin == hot) ++hits;
+         else atomicAdd(&smem->histogram[bin], 1);
+-      });
++      };
++      const auto sample = __float_as_uint(problem.in[left_skip + (problem.seq_len - left_skip) / 2]);
++      const uint32_t nv = problem.seq_len / kVecSize;
++      uint32_t vi = tx;
++      vec_t next;
++      if (vi < nv) next.load(problem.in, vi);
++      while (vi < nv) {
++        const auto cur = next;
++        const auto i = vi * kVecSize;
++        vi += kBlockSize;
++        if (vi < nv) next.load(problem.in, vi);
++        bool same = i >= left_skip;
++#pragma unroll
++        for (int j = 0; j < kVecSize; ++j) same &= __float_as_uint(cur[j]) == sample;
++        if (same) hits += kVecSize;
++        else {
++#pragma unroll
++          for (int j = 0; j < kVecSize; ++j) visit(cur[j], i+j);
++        }
++      }
++      const auto tail = nv * kVecSize + tx;
++      if (tail < problem.seq_len) visit(problem.in[tail], tail);
+       if (hits) atomicAdd(&smem->histogram[hot], hits);
+     } else {
+       for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {

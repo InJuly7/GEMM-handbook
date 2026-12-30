@@ -1,0 +1,44 @@
+--- a/b32.cu
++++ b/b32.cu
+@@ -1026,28 +1026,37 @@
+     if (tx==0) smem->count_gt = smem->count_above;
+     const auto collect = [&](float val, uint32_t idx, uint32_t bin) {
+       if constexpr (kExactLowIdx) {
+-        if (idx < left_skip) return;
++        if (idx < left_skip) return 0u;
+       }
+       if (bin >= threshold_bin + uint32_t(!take_all)) {
+-        problem.emit(0, idx);
++        return 1u;
+       } else if (bin == threshold_bin) {
+         const auto count_eq = atomicAdd(&smem->count_eq, 1);
+         if (count_eq < kMaxNumTie) [[likely]]
+           smem->tie.values[count_eq] = {val, idx};
+       }
++      return 0u;
++    };
++    // Every aligned vector lives entirely in one 8- or 16-bit output word.
++    const unsigned shift=problem.seq_len<=8192 ? 3 : 4;
++    const auto merge=[&](uint32_t base, uint32_t bits) {
++      if (bits) atomicOr(reinterpret_cast<uint32_t*>(problem.out)+(base>>shift),
++                         bits << (base & ((1u<<shift)-1)));
+     };
+ #pragma unroll
+     for (uint32_t i = 0; i < kLocalVecs; ++i) {
+       const auto vi = tx + kBlockSize * i;
+       const auto base = vi * kVecSize;
+       if (vi >= num_full) break;
++      uint32_t bits=0;
+ #pragma unroll
+       for (uint32_t j = 0; j < kVecSize; ++j)
+-        collect(local_vecs[i][j], base + j,saved[i][j]);
++        bits |= collect(local_vecs[i][j], base + j,saved[i][j])<<j;
++      merge(base,bits);
+     }
+     if (tx >= kBlockSize - tail) {
+       const uint32_t idx = tail_start + tx - (kBlockSize - tail);
+-      collect(problem.in[idx],idx,extract_coarse_bin<kHistBits,true>(problem.in[idx]));
++      merge(idx,collect(problem.in[idx],idx,extract_coarse_bin<kHistBits,true>(problem.in[idx])));
+     }
+ 
+     if (take_all) return;

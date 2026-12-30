@@ -1,0 +1,12 @@
+--- a/s48.cu
++++ b/s48.cu
+@@ -904,7 +904,8 @@
+       }
+     };
+     const auto near_bin = extract_coarse_bin<kHistBits, true>(problem.in[left_skip + (problem.seq_len - left_skip) / 2 + 1]);
+-    if (hot == near_bin) histogram.template operator()<true>();
++    const auto prev_bin = extract_coarse_bin<kHistBits, true>(problem.in[left_skip + (problem.seq_len - left_skip) / 2 - 1]);
++    if (hot == near_bin || hot == prev_bin) histogram.template operator()<true>();
+     else histogram.template operator()<false>();
+     __syncthreads();
+ 

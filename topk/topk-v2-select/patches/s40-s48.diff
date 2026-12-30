@@ -1,0 +1,69 @@
+--- a/s40.cu
++++ b/s40.cu
+@@ -869,15 +869,6 @@
+     // Phase 1: load full vectors + build histogram
+     const auto pivot = problem.in[left_skip + (problem.seq_len - left_skip) / 2];
+     const auto hot = extract_coarse_bin<kHistBits, true>(pivot);
+-    uint32_t hits = 0;
+-    const auto count_bin = [&](float val, uint32_t idx) {
+-      if constexpr (kExactLowIdx) {
+-        if (idx < left_skip) return;
+-      }
+-      const auto bin = extract_coarse_bin<kHistBits, true>(val);
+-      if (bin == hot) ++hits;
+-      else atomicAdd(&smem->histogram[bin], 1);
+-    };
+     vec_t local_vecs[kLocalVecs];
+ #pragma unroll
+     for (uint32_t i = 0; i < kLocalVecs; ++i) {
+@@ -885,20 +876,36 @@
+       if (vi >= num_full) break;
+       local_vecs[i].load(problem.in, vi);
+     }
+-#pragma unroll
+-    for (uint32_t i = 0; i < kLocalVecs; ++i) {
+-      const auto vi = tx + kBlockSize * i;
+-      if (vi >= num_full) break;
+-#pragma unroll
+-      for (uint32_t j = 0; j < kVecSize; ++j)
+-        count_bin(local_vecs[i][j], vi * kVecSize + j);
+-    }
+-    if (tx >= kBlockSize - tail) {
+-      const uint32_t idx = tail_start + tx - (kBlockSize - tail);
+-      count_bin(problem.in[idx], idx);
+-    }
+-    const auto total = warp::reduce_sum(hits);
+-    if (tx % kWarpSize == 0) atomicAdd(&smem->histogram[hot], total);
++    const auto histogram = [&]<bool enabled>() {
++      uint32_t hits = 0;
++      const auto count_bin = [&](float val, uint32_t idx) {
++        if constexpr (kExactLowIdx) {
++          if (idx < left_skip) return;
++        }
++        const auto bin = extract_coarse_bin<kHistBits, true>(val);
++        if (enabled && bin == hot) ++hits;
++        else atomicAdd(&smem->histogram[bin], 1);
++      };
++  #pragma unroll
++      for (uint32_t i = 0; i < kLocalVecs; ++i) {
++        const auto vi = tx + kBlockSize * i;
++        if (vi >= num_full) break;
++  #pragma unroll
++        for (uint32_t j = 0; j < kVecSize; ++j)
++          count_bin(local_vecs[i][j], vi * kVecSize + j);
++      }
++      if (tx >= kBlockSize - tail) {
++        const uint32_t idx = tail_start + tx - (kBlockSize - tail);
++        count_bin(problem.in[idx], idx);
++      }
++      if constexpr (enabled) {
++        const auto total = warp::reduce_sum(hits);
++        if (tx % kWarpSize == 0) atomicAdd(&smem->histogram[hot], total);
++      }
++    };
++    const auto near_bin = extract_coarse_bin<kHistBits, true>(problem.in[left_skip + (problem.seq_len - left_skip) / 2 + 1]);
++    if (hot == near_bin) histogram.template operator()<true>();
++    else histogram.template operator()<false>();
+     __syncthreads();
+ 
+     // Phase 2: Find the threshold bin

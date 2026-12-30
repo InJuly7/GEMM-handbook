@@ -1,0 +1,27 @@
+--- ci0
++++ ck3
+@@ -681,6 +681,7 @@
+ #pragma unroll
+     for (uint32_t s=0;s<stripes;++s) {
+       const uint32_t i=(s*threads+tx)*4;
++      if ((s*threads+tx)*4>=length+pad) continue;
+       if (i>=pad && i+4<=length+pad) cache[s].load(in+physical(i-pad));
+       else {
+ #pragma unroll
+@@ -692,6 +693,7 @@
+     }
+ #pragma unroll
+     for (uint32_t s=0;s<stripes;++s) {
++      if ((s*threads+tx)*4>=length+pad) continue;
+ #pragma unroll
+       for (uint32_t j=0;j<4;++j) {
+         const uint32_t d=upper-radix_key(cache[s][j]);
+@@ -714,7 +716,7 @@
+ #pragma unroll
+       for (uint32_t s=0;s<4;++s) {
+         uint32_t v=0;
+-        if (s<stripes) {
++        if (s<stripes && (s*threads+tx)*4<length+pad) {
+ #pragma unroll
+           for (uint32_t j=0;j<4;++j) {
+             const auto f=cache[s][j];

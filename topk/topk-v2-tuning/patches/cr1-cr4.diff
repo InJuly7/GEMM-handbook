@@ -1,0 +1,13 @@
+--- cr1
++++ cr4
+@@ -676,7 +676,9 @@
+       const auto support=__ballot(probe>=2048 && probe<=limit && probes[0]==probes[1]);
+       uint32_t proposal=0;
+       if (__popcll(support)>=8) {
+-        proposal=__shfl(probe,__ffsll(support)-1,64);
++        const auto first=__shfl(probe,__ffsll(support)-1,64);
++        const auto last=__shfl(probe,63-__clzll(support),64);
++        proposal=min(first,last);
+       }
+       if (!tx) smem.digit=proposal ? proposal : uint32_t(coverage*length>=128u*ties_left);
+     }

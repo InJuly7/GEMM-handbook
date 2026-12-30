@@ -1,0 +1,24 @@
+--- a/b11.cu
++++ b/b11.cu
+@@ -1184,17 +1184,19 @@
+       const auto full = problem.seq_len / kVecSize;
+       const auto tail = full * kVecSize;
+       uint32_t vi = tx;
+-      vec_t next, ahead, third;
++      vec_t next, ahead, third, fourth;
+       if (vi < full) next.load(problem.in, vi);
+       if (vi + kBlockSize < full) ahead.load(problem.in, vi + kBlockSize);
+       if (vi + 2 * kBlockSize < full) third.load(problem.in, vi + 2 * kBlockSize);
++      if (vi + 3 * kBlockSize < full) fourth.load(problem.in, vi + 3 * kBlockSize);
+       while (vi < full) {
+         const auto cur = next;
+         const auto start = vi * kVecSize;
+         vi += kBlockSize;
+         if (vi < full) next = ahead;
+         if (vi + kBlockSize < full) ahead = third;
+-        if (vi + 2 * kBlockSize < full) third.load(problem.in, vi + 2 * kBlockSize);
++        if (vi + 2 * kBlockSize < full) third = fourth;
++        if (vi + 3 * kBlockSize < full) fourth.load(problem.in, vi + 3 * kBlockSize);
+ #pragma unroll
+         for (uint32_t j = 0; j < kVecSize; ++j) visit(cur[j], start + j);
+       }

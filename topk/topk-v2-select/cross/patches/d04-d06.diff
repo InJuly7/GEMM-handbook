@@ -1,0 +1,22 @@
+--- a/d04.cu
++++ b/d04.cu
+@@ -1,6 +1,6 @@
+-// hipcc -O3 -std=c++20 --offload-arch=gfx938 d04.cu -o test && ./test C
++// hipcc -O3 -std=c++20 --offload-arch=gfx938 d06.cu -o test && ./test C
+ // DTK 26.04.1. SGLang 236bc3a6ced0abc3bb79f025cdd46e0946796759 vs 9a0f4fa266. Apache-2.0.
+-// d04 | d03: transplant the c09 short path into ay3
++// d06 | d04: sample 64 evenly distributed locations in short rows
+ // Upstream credits: vLLM persistent_topk.cuh and FlashInfer topk.cuh.
+ #include <hip/hip_runtime.h>
+ #include <hip/hip_fp16.h>
+@@ -1659,8 +1659,8 @@
+   };
+   __shared__ impl::MaxSmem<Register2::Smem, Register4::Smem, Streaming::Smem> smem;
+   if (problem.seq_len <= Register4::kMaxSeqLen) {
+-    const auto center = rem + seq_len/2;
+-    const auto probe = impl::extract_coarse_bin<12,true>(problem.in[center-32+(threadIdx.x%64)]);
++    const auto pos = rem + ((threadIdx.x%64)*seq_len >> 6);
++    const auto probe = impl::extract_coarse_bin<12,true>(problem.in[pos]);
+     const auto common = __shfl(probe,32,64);
+     const bool aggregate = __popcll(__ballot(common == probe)) >= 16;
+     if (problem.seq_len <= Register2::kMaxSeqLen) {

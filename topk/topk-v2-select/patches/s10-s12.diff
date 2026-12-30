@@ -1,0 +1,18 @@
+--- a/s10.cu
++++ b/s10.cu
+@@ -999,10 +999,15 @@
+     const float v_hi = coarse_bin_lower_bound<kHistBits>(threshold_bin + 1);
+     const float v_lo = coarse_bin_lower_bound<kHistBits>(threshold_bin);
+     const auto topk = problem.topk;
++    // Normal finite thresholds have representable FP32 midpoints.
++    // Negative midpoint ties round down in ordered-key space.
++    const bool normal = (threshold_bin > 0x040 && threshold_bin < 0x7c0) ||
++                        (threshold_bin > 0x840 && threshold_bin < 0xfbf);
+     for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
+       if constexpr (kExactLowIdx) {
+         if (idx < left_skip) return;
+       }
++      if (normal && val < v_lo) return;
+       const auto bin = kExactLowIdx ? extract_coarse_bin<kHistBits, true>(val) : 0;
+       if (kExactLowIdx ? bin > threshold_bin : val >= v_hi) {
+         const auto pos = atomicAdd(&smem->count_gt, 1);

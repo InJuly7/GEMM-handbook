@@ -1,0 +1,925 @@
+--- q09
++++ at4
+@@ -221,7 +221,13 @@
+   int32_t bias = 0;  // needed by ragged mode
+ 
+   SGL_DEVICE void emit(uint32_t pos, uint32_t raw_idx) const {
+-    out[pos] = static_cast<int32_t>(raw_idx) + bias;
++    if (seq_len <= 16384) {
++      const uint32_t shift = seq_len <= 8192 ? 3 : 4;
++      const uint32_t mask = (1u << shift)-1;
++      atomicOr(reinterpret_cast<uint32_t*>(out) + (raw_idx >> shift), 1u << (raw_idx & mask));
++    } else {
++      out[pos] = static_cast<int32_t>(raw_idx) + bias;
++    }
+   }
+   SGL_DEVICE void transform_output(uint32_t t, int32_t raw) const {
+     out[t] = raw < 0 ? -1 : page_to_indices(page_table, raw, page_bits);
+@@ -490,13 +496,14 @@
+ 
+ template <uint32_t Words>
+ SGL_DEVICE void
+-write_bitmap(const uint32_t (&words)[Words], int32_t* out, int32_t offset, uint32_t start, uint32_t pos) {
++write_bitmap(const uint32_t (&words)[Words], int32_t* out, int32_t offset, uint32_t start, uint32_t pos, uint32_t split = 0, uint32_t skip = 0) {
+   const auto tx = threadIdx.x;
+ #pragma unroll
+   for (uint32_t w = 0; w < Words; ++w) {
+     auto word = words[w];
+     while (word) {
+-      out[pos++] = offset + static_cast<int32_t>(start + 32 * (tx * Words + w) + __ffs(word) - 1);
++      const uint32_t index = start + 32 * (tx * Words + w) + __ffs(word) - 1;
++      out[pos++] = offset + static_cast<int32_t>(index < split ? index : index + skip);
+       word &= word - 1;
+     }
+   }
+@@ -505,6 +512,52 @@
+ // The fast selector reserves slots with atomics. Canonicalize its 2048
+ // distinct indices in LDS so eager and replay write identical permutations.
+ // Reuse the dead histogram/tie storage, tiling arbitrarily long windows.
++SGL_DEVICE void emit_wide(const int32_t* selected, int32_t* out, uint32_t length, int32_t offset, uint32_t* bits) {
++  constexpr auto threads = TopKConfig::kBlockSize;
++  constexpr uint32_t words = 4;
++  constexpr auto span = threads * 32 * words;
++  const auto tx = threadIdx.x;
++  const uint32_t a = selected[tx] - offset;
++  const uint32_t b = selected[tx + threads] - offset;
++  uint32_t base = 0;
++  for (uint32_t start = 0; start < length; start += span) {
++#pragma unroll
++    for (uint32_t j=0; j<words; ++j) bits[tx*words+j] = 0;
++    __syncthreads();
++    if (a - start < span) atomicOr(bits + (a - start) / 32, 1u << (a % 32));
++    if (b - start < span) atomicOr(bits + (b - start) / 32, 1u << (b % 32));
++    __syncthreads();
++    uint32_t local[words], count=0;
++#pragma unroll
++    for (uint32_t j=0; j<words; ++j) {
++      local[j]=bits[tx*words+j];
++      count+=__popc(local[j]);
++    }
++    const auto rank=block_rank(count,bits+threads*words);
++    uint32_t pos = base + rank.before;
++#pragma unroll
++    for (uint32_t j=0; j<words; ++j) {
++      auto word = local[j];
++      const auto begin = start + 32*(tx*words+j);
++      if (word == 0xffffffffu && (reinterpret_cast<uintptr_t>(out+pos) & 15u)==0) {
++#pragma unroll
++        for (uint32_t k=0; k<32; k+=4) {
++          const int32_t v = offset + static_cast<int32_t>(begin+k);
++          *reinterpret_cast<int4*>(out+pos+k) = make_int4(v,v+1,v+2,v+3);
++        }
++        pos += 32;
++      } else {
++        while (word) {
++          out[pos++] = offset + static_cast<int32_t>(begin + __ffs(word) - 1);
++          word &= word-1;
++        }
++      }
++    }
++    base += rank.total;
++    if (base == TopKConfig::kMaxTopK) break;
++  }
++}
++
+ SGL_DEVICE void emit_sorted(const int32_t* selected, int32_t* out, uint32_t length, int32_t offset, uint32_t* bits) {
+   constexpr auto threads = TopKConfig::kBlockSize;
+   constexpr auto span = threads * 32;
+@@ -534,12 +587,11 @@
+   static constexpr uint32_t kBins = 512;
+   static constexpr uint32_t kShards = 1;
+   uint32_t hist[kShards][kBins];
+-  uint32_t bits[4 * TopKConfig::kBlockSize];
+-  uint32_t greater[TopKConfig::kMaxTopK];
++  uint32_t edge[2048];
++  uint32_t packed[2048];
+   uint32_t sums[TopKConfig::kNumWarps];
+   uint32_t digit;
+   uint32_t remaining;
+-  uint32_t num_greater;
+ };
+ 
+ // The coarse key rounds to half first. In the normal finite range, recover
+@@ -549,7 +601,8 @@
+   return extract_exact_bin<true>(coarse_bin_lower_bound<12>(bin)) + (bin < 0x800u);
+ }
+ 
+-SGL_DEVICE void repair_exact(const float* in, int32_t* out, uint32_t length, int32_t offset, RepairSmem& smem) {
++template<bool narrow>
++SGL_DEVICE void repair_impl(const float* in, int32_t* out, uint32_t length, int32_t offset, RepairSmem& smem) {
+   constexpr auto threads = TopKConfig::kBlockSize;
+   constexpr auto k = TopKConfig::kMaxTopK;
+   constexpr auto bins = RepairSmem::kBins;
+@@ -557,126 +610,255 @@
+   const auto tx = threadIdx.x;
+   const auto shard = tx % shards;
+   const uint32_t hint = out[1];
++  const uint32_t split = out[2], skip = out[3];
++  length -= skip;
++  const auto physical = [=](uint32_t i) { return i < split ? i : i + skip; };
++  // Finish reading metadata before any wave writes the output.
++  __syncthreads();
+   const auto bin = hint >> 12;
+   // Subnormals, zero, infinities, NaNs and unhinted rows use the full key.
+-  const bool narrow = (bin > 0x040 && bin < 0x7c0) || (bin > 0x840 && bin < 0xfbf);
+   uint32_t threshold = narrow ? repair_boundary(bin) : 0u;
+   uint32_t limit = narrow ? repair_boundary(bin + 1) - threshold - 1 : 0xffffffffu;
+   uint32_t ties_left = narrow ? (hint & 0xfffu) : k;
+   const uint32_t head = (-(reinterpret_cast<uintptr_t>(in) / sizeof(float))) & 3u;
+   const uint32_t tail = head + ((length - head) & ~3u);
+-  // A normal bucket spans at most 16 half steps (18 FP32 bits).
+-#pragma unroll 1
+-  for (int shift = narrow ? 9 : 27; shift >= 0; shift -= 9) {
+-#pragma unroll
+-    for (uint32_t i = tx; i < shards * bins; i += threads)
+-      smem.hist[i / bins][i % bins] = 0;
+-    __syncthreads();
+-    const auto add = [&](float value) {
+-      const auto delta = extract_exact_bin<true>(value) - threshold;
+-      if (delta <= limit) {
+-        const auto digit = delta >> shift;
+-        atomicAdd(&smem.hist[shard][digit], 1u);
+-      }
++  // Opposite-sign values map to the other half of uint32. Same-sign
++  // NaNs stay beyond infinity. Neither can fall inside a normal bucket.
++  const uint32_t mask = bin < 0x800 ? 0xffffffffu : 0x80000000u;
++  const auto radix_key = [=](float v) {
++    return narrow ? (__float_as_uint(v) ^ mask) : extract_exact_bin<true>(v);
++  };
++  bool resolved=false;
++  // Only attempt this on long, uncompressed rows in normal finite bins.
++  // The hint already excludes every higher bin from ties_left.
++  bool attempt=false;
++  if (narrow && !skip && length>=32768 && limit+1>=2048u) {
++    uint32_t near=0;
++    uint32_t repeats=0;
++#pragma unroll
++    for (uint32_t s=0; s<4; ++s) {
++      const auto base=(2*s+1)*(length/(2*4));
++      const auto d=threshold+limit-radix_key(in[base+tx%64]);
++      near+=__popcll(__ballot(d<2048));
++      const auto center=__shfl(d,1,64);
++      repeats+=__popcll(__ballot(d<2048 && d==center));
++    }
++    attempt=uint64_t(near)*length>=128u*ties_left && repeats<80;
++  }
++  if (attempt) {
++    constexpr uint32_t items=2048u/threads;
++    const uint32_t upper=threshold+limit;
++#pragma unroll
++    for (uint32_t j=0; j<items; ++j) smem.edge[tx+j*threads]=0;
++    __syncthreads();
++    const auto tally=[&](float val) {
++      const auto delta=upper-radix_key(val);
++      if (delta<2048u) atomicAdd(&smem.edge[delta],1u);
+     };
+-    if (tx < head) add(in[tx]);
+-    if (tx < length - tail) add(in[tail + tx]);
+-    for (uint32_t i = head + 4 * tx; i < tail; i += 4 * threads) {
+-      AlignedVector<float, 4> v;
+-      v.load(in + i);
+-#pragma unroll
+-      for (uint32_t j = 0; j < 4; ++j) {
+-        const auto delta = extract_exact_bin<true>(v[j]) - threshold;
+-        const auto digit = delta >> shift;
+-        // Merge the lane-zero digit across the active wave. Other digits
+-        // are striped across banks, including when lane zero is filtered.
+-        const auto first = __shfl(delta <= limit ? digit : bins, 0);
+-        const auto votes = __ballot(delta <= limit && digit == first);
+-        if (delta <= limit && (digit != first || tx % warpSize == 0)) {
+-          const auto n = digit == first ? __popcll(votes) : 1u;
+-          atomicAdd(&smem.hist[shard][digit], n);
+-        }
+-      }
+-    }
+-    __syncthreads();
+-    const auto digit = bins - 1 - tx;
+-    uint32_t count = 0;
+-    if (tx < bins) {
+-#pragma unroll
+-      for (uint32_t s = 0; s < shards; ++s)
+-        count += smem.hist[s][digit];
+-    }
+-    const auto rank = block_rank(count, smem.sums);
+-    if (rank.before < ties_left && rank.before + count >= ties_left) {
+-      smem.digit = digit;
+-      smem.remaining = ties_left - rank.before;
+-    }
+-    __syncthreads();
+-    threshold += smem.digit << shift;
+-    limit = (1u << shift) - 1;
+-    ties_left = smem.remaining;
+-  }
+-
+-  // One bit per tie and fewer than k strictly greater indices. Rank the
+-  // ties first, trim high indices, then merge the greater keys in place.
+-  constexpr uint32_t span = threads * 128;
+-  uint32_t base = 0;
+-  for (uint32_t start = 0; start < length && base < k; start += span) {
+-    if (tx == 0) smem.num_greater = 0;
+-    __syncthreads();
+-    const auto size = min(span, length - start);
+-    for (uint32_t w=tx;w<4*threads;w+=threads) smem.bits[w]=0;
+-    __syncthreads();
+-    const auto word_index = [](uint32_t word) { return word; };
+-#pragma unroll 1
+-    for (uint32_t i = tx; i < span; i += threads) {
+-      const auto key = i < size ? extract_exact_bin<true>(in[start + i]) : 0u;
+-      if (i < size && key == threshold)
+-        atomicOr(smem.bits + word_index(i / 32), 1u << (i % 32));
+-      if (key > threshold) smem.greater[atomicAdd(&smem.num_greater, 1u)] = i;
+-    }
+-    __syncthreads();
+-    uint32_t words[4];
+-    uint32_t count = 0;
+-#pragma unroll
+-    for (uint32_t w = 0; w < 4; ++w) {
+-      words[w] = smem.bits[tx * 4 + w];
+-      count += __popc(words[w]);
+-    }
+-    const auto ties = block_rank(count, smem.sums);
+-    uint32_t before = ties.before;
+-#pragma unroll
+-    for (uint32_t w = 0; w < 4; ++w) {
+-      auto word = words[w];
+-      const auto n = __popc(word);
+-      if (before >= ties_left) {
+-        word = 0;
+-      } else if (before + n > ties_left) {
+-        auto rest = word;
+-        for (uint32_t j = before; j < ties_left; ++j)
+-          rest &= rest - 1;
+-        word ^= rest;
+-      }
+-      smem.bits[tx * 4 + w] = word;
+-      before += n;
+-    }
+-    ties_left -= min(ties_left, ties.total);
+-    __syncthreads();
+-    for (uint32_t j = tx; j < smem.num_greater; j += threads) {
+-      const auto i = smem.greater[j];
+-      atomicOr(smem.bits + word_index(i / 32), 1u << (i % 32));
+-    }
+-    __syncthreads();
+-    count = 0;
+-#pragma unroll
+-    for (uint32_t w = 0; w < 4; ++w) {
+-      words[w] = smem.bits[tx * 4 + w];
+-      count += __popc(words[w]);
+-    }
+-    const auto rank = block_rank(count, smem.sums);
+-    write_bitmap<4>(words, out, offset, start, base + rank.before);
++    if (tx < head) tally(in[tx]);
++    if (tx < length-tail) tally(in[tail+tx]);
++    for (uint32_t i=head+4*tx;i<tail;i+=4*threads) {
++      AlignedVector<float,4> v;
++      v.load(in+i);
++#pragma unroll
++      for (uint32_t j=0;j<4;++j) tally(v[j]);
++    }
++    __syncthreads();
++    uint32_t bins_here[items],total=0;
++#pragma unroll
++    for (uint32_t j=0; j<items; ++j) {
++      bins_here[j]=smem.edge[tx*items+j];
++      total+=bins_here[j];
++    }
++    const auto partial=block_rank(total,smem.sums);
++    resolved=partial.total>=ties_left;
++    if (resolved) {
++      auto before=partial.before;
++#pragma unroll
++      for (uint32_t j=0;j<items;++j) {
++        if (before<ties_left && before+bins_here[j]>=ties_left) {
++          smem.digit=upper-(tx*items+j);
++          smem.remaining=ties_left-before;
++        }
++        before+=bins_here[j];
++      }
++      __syncthreads();
++      threshold=smem.digit;
++      ties_left=smem.remaining;
++    }
++  }
++  // A shortfall is not evidence of a particular cutoff. Re-run both
++  // radix digits over the entire original interval with its original rank.
++  if (!resolved) {
++    // A normal bucket spans at most 16 half steps (18 FP32 bits).
++  #pragma unroll 1
++    for (int shift = narrow ? 9 : 27; shift >= 0; shift -= 9) {
++  #pragma unroll
++      for (uint32_t i = tx; i < shards * bins; i += threads)
++        smem.hist[i / bins][i % bins] = 0;
++      __syncthreads();
++      const auto add = [&](float value) {
++        const auto delta = radix_key(value) - threshold;
++        if (delta <= limit) {
++          const auto digit = delta >> shift;
++          atomicAdd(&smem.hist[shard][digit], 1u);
++        }
++      };
++      if (tx < head) add(in[physical(tx)]);
++      if (tx < length - tail) add(in[physical(tail + tx)]);
++      for (uint32_t i = head + 4 * tx; i < tail; i += 4 * threads) {
++        AlignedVector<float, 4> v;
++        v.load(in + physical(i));
++  #pragma unroll
++        for (uint32_t j = 0; j < 4; ++j) {
++          const auto delta = radix_key(v[j]) - threshold;
++          const auto digit = delta >> shift;
++          // Merge the lane-zero digit across the active wave. Other digits
++          // are striped across banks, including when lane zero is filtered.
++          const auto first = __shfl(delta <= limit ? digit : bins, 0);
++          const auto votes = __ballot(delta <= limit && digit == first);
++          if (delta <= limit && (digit != first || tx % warpSize == 0)) {
++            const auto n = digit == first ? __popcll(votes) : 1u;
++            atomicAdd(&smem.hist[shard][digit], n);
++          }
++        }
++      }
++      __syncthreads();
++      const auto digit = bins - 1 - tx;
++      uint32_t count = 0;
++      if (tx < bins) {
++  #pragma unroll
++        for (uint32_t s = 0; s < shards; ++s)
++          count += smem.hist[s][digit];
++      }
++      const auto rank = block_rank(count, smem.sums);
++      if (rank.before < ties_left && rank.before + count >= ties_left) {
++        smem.digit = digit;
++        smem.remaining = ties_left - rank.before;
++      }
++      __syncthreads();
++      threshold += smem.digit << shift;
++      limit = (1u << shift) - 1;
++      ties_left = smem.remaining;
++    }
++  
++  }
++  // Only normal finite thresholds use FP32 comparison (NaNs compare false).
++  const float cutoff = __uint_as_float(threshold ^ (bin < 0x800 ? 0xffffffffu : 0x80000000u));
++  constexpr uint32_t span=threads*32;
++  constexpr uint32_t words=1;
++  const uint32_t rem=(reinterpret_cast<uintptr_t>(in)/sizeof(float))&3u;
++  const auto extent=length+rem;
++  uint32_t base=0;
++  for (uint32_t start=0;start<extent && base<k;start+=span) {
++    // Store one byte for each aligned float4. Low nibble denotes ties,
++    // high nibble denotes strictly greater scores.
++    auto bytes=reinterpret_cast<unsigned char*>(smem.packed);
++    const uint32_t size=min(span,extent-start);
++    for (uint32_t it=tx;it<threads*8;it+=threads) {
++      const uint32_t i=start+it*4;
++      uint32_t mask=0;
++      if (i>=rem && i+4<=extent) {
++        AlignedVector<float,4> v;
++        v.load(in+physical(i-rem));
++#pragma unroll
++        for (uint32_t j=0;j<4;++j) {
++          const auto key=extract_exact_bin<true>(v[j]);
++          const bool eq=narrow ? v[j]==cutoff : key==threshold;
++          const bool gt=narrow ? v[j]>cutoff : key>threshold;
++          mask |= (uint32_t(eq) | (uint32_t(gt)<<4)) << j;
++        }
++      } else if (i<extent) {
++#pragma unroll
++        for (uint32_t j=0;j<4;++j) {
++          const auto index=i+j-rem;
++          if (index>=length) continue;
++          const auto v=in[physical(index)];
++          const auto key=extract_exact_bin<true>(v);
++          const bool eq=narrow ? v==cutoff : key==threshold;
++          const bool gt=narrow ? v>cutoff : key>threshold;
++          mask |= (uint32_t(eq) | (uint32_t(gt)<<4)) << j;
++        }
++      }
++      bytes[it]=static_cast<unsigned char>(mask);
++    }
++    __syncthreads();
++    const auto compact=[](uint32_t x) {
++      x = (x & 0x000f000fu) | ((x>>4)&0x00f000f0u);
++      return (x&255u) | ((x>>8)&0xff00u);
++    };
++    auto a=smem.packed[2*tx],b=smem.packed[2*tx+1];
++    uint32_t tied[1]={compact(a) | (compact(b)<<16)};
++    uint32_t result[1]={compact(a>>4) | (compact(b>>4)<<16)};
++    const auto count=__popc(tied[0])+(__popc(result[0])<<16);
++    static_assert(span < 65536);
++    const auto both = block_rank(count, smem.sums);
++    uint32_t before = both.before & 65535u;
++    const auto used = min(ties_left, both.total & 65535u);
++    const BlockRank rank{(both.before >> 16) + min(before, ties_left), (both.total >> 16) + used};
++    auto word = tied[0];
++    if (before >= ties_left) word = 0;
++    else if (before + __popc(word) > ties_left) {
++      auto rest = word;
++      for (uint32_t j = before; j < ties_left; ++j) rest &= rest - 1;
++      word ^= rest;
++    }
++    result[0] |= word;
++    ties_left -= used;
++    write_bitmap<words>(result, out, offset-static_cast<int32_t>(rem), start, base + rank.before, split+rem, skip);
+     base += rank.total;
+   }
++}
++
++// The compacted row contains at least K copies of in[split - 1].
++// With < 2K total entries, no other key can occupy rank K.
++SGL_DEVICE void repair_small(const float* in, int32_t* out, uint32_t length, int32_t offset,
++                             uint32_t split, uint32_t skip, RepairSmem& smem) {
++  constexpr uint32_t k = TopKConfig::kMaxTopK;
++  const auto cutoff = extract_exact_bin<true>(in[split-1]);
++  const auto tx = threadIdx.x;
++  uint32_t gt = 0, eq = 0;
++#pragma unroll
++  for (uint32_t j=0;j<4;++j) {
++    const uint32_t i = tx*4+j;
++    if (i < length) {
++      const auto key = extract_exact_bin<true>(in[i < split ? i : i+skip]);
++      gt |= (key > cutoff) << j;
++      eq |= (key == cutoff) << j;
++    }
++  }
++  const auto both = block_rank(__popc(eq) + (__popc(gt) << 16),smem.sums);
++  const uint32_t quota = k - (both.total >> 16);
++  uint32_t before = both.before & 65535u;
++  uint32_t pos = (both.before >> 16) + min(quota,before);
++#pragma unroll
++  for (uint32_t j=0;j<4;++j) {
++    const uint32_t i = tx*4+j;
++    const bool tied = (eq >> j) & 1u;
++    if (((gt >> j) & 1u) || (tied && before < quota))
++      out[pos++] = offset + static_cast<int32_t>(i < split ? i : i+skip);
++    before += tied;
++  }
++}
++
++SGL_DEVICE void repair_exact(const float* in, int32_t* out, uint32_t length, int32_t offset, RepairSmem& smem) {
++  const uint32_t skip = out[3];
++  if (skip && length - skip < 2*TopKConfig::kMaxTopK) {
++    if (skip==length) {
++      const uint32_t begin=out[2];
++      const uint32_t i=threadIdx.x;
++      __syncthreads();
++      out[i]=offset+static_cast<int32_t>(begin+i);
++      out[i+TopKConfig::kBlockSize]=offset+static_cast<int32_t>(begin+i+TopKConfig::kBlockSize);
++      return;
++    }
++    repair_small(in, out, length - skip, offset, out[2], skip, smem);
++    return;
++  }
++  const uint32_t bin = uint32_t(out[1]) >> 12;
++  const bool narrow = (bin > 0x040 && bin < 0x7c0) || (bin > 0x840 && bin < 0xfbf);
++  if (narrow) repair_impl<true>(in, out, length, offset, smem);
++  else repair_impl<false>(in, out, length, offset, smem);
+ }
+ #endif
+ 
+@@ -694,6 +876,8 @@
+   struct Smem {
+     using kHistVec = AlignedVector<uint32_t, kHistSize / kBlockSize>;
+     alignas(128) uint32_t count_eq;
++    uint32_t count_above;
++    uint32_t bucket_size;
+     alignas(128) uint32_t count_gt;
+     uint32_t threshold_bin;
+     uint32_t repair_hint;
+@@ -778,6 +962,8 @@
+       const auto above = seq_len - prefix_sum;
+       if (above < topk && above + orig[i] >= topk) {
+         smem->threshold_bin = tx * kItems + i;
++        smem->count_above = above;
++        smem->bucket_size = orig[i];
+         if constexpr (kExactLowIdx) {
+           // The collect pass cannot fit this bucket. Carry the bin and
+           // one-based rank through unused output slots, even in scan mode.
+@@ -833,11 +1019,13 @@
+   static constexpr uint32_t kMaxSeqLen = kBlockSize * kVecSize * kLocalVecs;
+   using Smem = typename TopKRadixBase<12>::Smem;
+ 
+-  template <bool kUsePDL, bool kExactLowIdx = false>
++  template <bool kUsePDL, bool kExactLowIdx, bool aggregate>
+   SGL_DEVICE static void forward(const TopKProblem problem, void* _smem, uint32_t left_skip = 0) {
+     const auto tx = threadIdx.x;
+     const auto smem = static_cast<Smem*>(_smem);
+ 
++    // One LDS word per thread. Initialization shares the histogram barrier.
++    problem.out[tx]=0;
+     {
+       Smem::kHistVec hist_vec;
+       hist_vec.fill(0);
+@@ -861,12 +1049,17 @@
+     const uint32_t tail = problem.seq_len - tail_start;
+ 
+     // Phase 1: load full vectors + build histogram
+-    const auto count_bin = [&](float val, uint32_t idx) {
++    const auto pivot = problem.in[left_skip + (problem.seq_len - left_skip) / 2];
++    const auto hot = extract_coarse_bin<kHistBits, true>(pivot);
++    uint32_t hits = 0;
++    const auto count_bin = [&](uint32_t bin, uint32_t idx) {
+       if constexpr (kExactLowIdx) {
+         if (idx < left_skip) return;
+       }
+-      atomicAdd(&smem->histogram[extract_coarse_bin<kHistBits, kExactLowIdx>(val)], 1);
++      if (aggregate && bin == hot) ++hits;
++      else atomicAdd(&smem->histogram[bin], 1);
+     };
++    uint32_t saved[kLocalVecs][kVecSize];
+     vec_t local_vecs[kLocalVecs];
+ #pragma unroll
+     for (uint32_t i = 0; i < kLocalVecs; ++i) {
+@@ -879,13 +1072,17 @@
+       const auto vi = tx + kBlockSize * i;
+       if (vi >= num_full) break;
+ #pragma unroll
+-      for (uint32_t j = 0; j < kVecSize; ++j)
+-        count_bin(local_vecs[i][j], vi * kVecSize + j);
++      for (uint32_t j = 0; j < kVecSize; ++j) {
++        saved[i][j]=extract_coarse_bin<kHistBits,true>(local_vecs[i][j]);
++        count_bin(saved[i][j],vi*kVecSize+j);
++      }
+     }
+     if (tx >= kBlockSize - tail) {
+       const uint32_t idx = tail_start + tx - (kBlockSize - tail);
+-      count_bin(problem.in[idx], idx);
+-    }
++      count_bin(extract_coarse_bin<kHistBits,true>(problem.in[idx]),idx);
++    }
++    const auto total = warp::reduce_sum(hits);
++    if (aggregate && tx % kWarpSize == 0) atomicAdd(&smem->histogram[hot], total);
+     __syncthreads();
+ 
+     // Phase 2: Find the threshold bin
+@@ -898,16 +1095,15 @@
+     const auto threshold_bin = smem->threshold_bin;
+     const auto v_hi = coarse_bin_lower_bound<kHistBits>(threshold_bin + 1);
+     const auto v_lo = coarse_bin_lower_bound<kHistBits>(threshold_bin);
+-    const auto collect = [&](float val, uint32_t idx) {
++    const bool take_all = smem->count_above + smem->bucket_size == topk;
++    if (tx==0) smem->count_gt = smem->count_above;
++    const auto collect = [&](float val, uint32_t idx, uint32_t bin) {
+       if constexpr (kExactLowIdx) {
+         if (idx < left_skip) return;
+       }
+-      const auto bin = kExactLowIdx ? extract_coarse_bin<kHistBits, true>(val) : 0;
+-      if (kExactLowIdx ? bin > threshold_bin : val >= v_hi) {
+-        const auto pos = atomicAdd(&smem->count_gt, 1);
+-        if (pos < topk) [[likely]]
+-          problem.emit(pos, idx);
+-      } else if (kExactLowIdx ? bin == threshold_bin : val >= v_lo) {
++      if (bin >= threshold_bin + uint32_t(!take_all)) {
++        problem.emit(0, idx);
++      } else if (bin == threshold_bin) {
+         const auto count_eq = atomicAdd(&smem->count_eq, 1);
+         if (count_eq < kMaxNumTie) [[likely]]
+           smem->tie.values[count_eq] = {val, idx};
+@@ -920,13 +1116,14 @@
+       if (vi >= num_full) break;
+ #pragma unroll
+       for (uint32_t j = 0; j < kVecSize; ++j)
+-        collect(local_vecs[i][j], base + j);
++        collect(local_vecs[i][j], base + j,saved[i][j]);
+     }
+     if (tx >= kBlockSize - tail) {
+       const uint32_t idx = tail_start + tx - (kBlockSize - tail);
+-      collect(problem.in[idx], idx);
+-    }
+-
++      collect(problem.in[idx],idx,extract_coarse_bin<kHistBits,true>(problem.in[idx]));
++    }
++
++    if (take_all) return;
+     // Phase 4: Handle ties.
+     __syncthreads();
+     finish_candidates<kExactLowIdx>(problem, smem);
+@@ -959,42 +1156,241 @@
+     PDLWaitPrimary<kUsePDL>();
+ 
+     // Phase 1: Load and build histogram
+-    for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
+-      if constexpr (kExactLowIdx) {
++    // Find an exact constant run around the sample. The first K equal
++    // scores dominate all later copies, even at a cutoff tie.
++    const auto candidate = extract_coarse_bin<kHistBits,true>(problem.in[left_skip]);
++    const auto stash = [&](uint32_t bin, uint32_t idx) {
++      const auto pos = atomicAdd(&smem->histogram[bin], 1u);
++      if (bin == candidate && pos < problem.topk) problem.emit(pos, idx);
++    };
++    // All waves see the same 64 probes. Reuse a sampled score and its
++    // actual position as the anchor. Only bitwise equality certifies a run.
++    const auto pitch = (problem.seq_len - left_skip) / 8;
++    const uint32_t idx = left_skip + (2*((tx % 32)/8)+1)*pitch + tx%8;
++    const auto value = problem.in[idx];
++    const auto key = extract_coarse_bin<kHistBits,true>(value);
++    const auto primary = __shfl(key,8,64);
++    const uint64_t votes = __ballot(primary == key);
++    const auto second_lane = __ffsll(static_cast<unsigned long long>(~votes) | (1ull<<63))-1;
++    const auto secondary = __shfl(key,second_lane,64);
++    const auto n1 = __popcll(votes);
++    const auto n2 = __popcll(__ballot(key == secondary && secondary != primary));
++    const auto anchor = n1 >= n2 ? 8 : second_lane;
++    const auto other = n1 >= n2 ? secondary : primary;
++    const auto hot = n1 >= n2 ? primary : secondary;
++    const bool track = max(n1,n2) >= 16;
++    const auto mid = __shfl(idx,anchor,64);
++    const auto sample = __shfl(value,anchor,64);
++    uint32_t lo = left_skip, hi = problem.seq_len;
++    uint32_t hits = 0;
++    const bool sparse_winners = candidate > hot && __float_as_uint(problem.in[left_skip]) == __float_as_uint(problem.in[problem.seq_len-1]);
++    const bool equal = min(n1,n2) < 8 && __float_as_uint(sample) == __float_as_uint(problem.in[mid+1]);
++    const auto upper_bin = max(hot,other);
++    const auto target = __shfl(value,primary == upper_bin ? 8 : second_lane,64);
++    bool exclude=false;
++    uint32_t first_upper=problem.seq_len, end_upper=left_skip;
++    if (min(n1,n2) >= 8) {
++      uint32_t hits2 = 0;
++      const auto lower_bin = min(hot,other);
++      const auto lower = __shfl(value,primary==lower_bin ? 8 : second_lane,64);
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
+         if (idx < left_skip) return;
+-      }
+-      const auto bin = extract_coarse_bin<kHistBits, kExactLowIdx>(val);
+-      atomicAdd(&smem->histogram[bin], 1);
+-    });
+-    __syncthreads();
+-
+-    // Phase 2: Find the threshold bin
+-    if (find_threshold<kExactLowIdx>(problem.topk, problem.seq_len - (kExactLowIdx ? left_skip : 0), smem, problem.out))
++        if (__float_as_uint(val)==__float_as_uint(target)) ++hits;
++        else {
++          first_upper=min(first_upper,idx);
++          end_upper=max(end_upper,idx+1);
++          if (__float_as_uint(val)==__float_as_uint(lower)) ++hits2;
++          else {
++            const auto bin=extract_coarse_bin<kHistBits,true>(val);
++            if (bin==upper_bin) ++hits;
++            else if (bin==lower_bin) ++hits2;
++            else atomicAdd(&smem->histogram[bin],1u);
++          }
++        }
++      });
++      if (hits) atomicAdd(&smem->histogram[upper_bin],hits);
++      if (hits2) atomicAdd(&smem->histogram[lower_bin],hits2);
++    } else if (track && !equal && ((hot > 0x040 && hot < 0x7c0) || (hot > 0x840 && hot < 0xfbf))) {
++      const uint32_t open = hot < 0x800;
++      const auto lower = __uint_as_float(__float_as_uint(coarse_bin_lower_bound<kHistBits>(hot)) - open);
++      const auto upper = __uint_as_float(__float_as_uint(coarse_bin_lower_bound<kHistBits>(hot+1)) - open);
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++        if (idx < left_skip) return;
++        if (val >= lower && val < upper) ++hits;
++        else stash(extract_coarse_bin<kHistBits, true>(val),idx);
++      });
++      if (hits) atomicAdd(&smem->histogram[hot],hits);
++    } else if (track && !equal) {
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++        if (idx < left_skip) return;
++        const auto bin = extract_coarse_bin<kHistBits, true>(val);
++        if (bin == hot) ++hits;
++        else stash(bin,idx);
++      });
++      if (hits) atomicAdd(&smem->histogram[hot], hits);
++    } else if (track && sparse_winners) {
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++        if (idx < left_skip) return;
++        if (__float_as_uint(val) != __float_as_uint(sample)) {
++          const auto bin = __float_as_uint(val) == __float_as_uint(problem.in[left_skip])
++                         ? candidate : extract_coarse_bin<kHistBits, kExactLowIdx>(val);
++          if (bin == hot) ++hits;
++          else stash(bin,idx);
++        } else ++hits;
++      });
++      if (hits) atomicAdd(&smem->histogram[hot], hits);
++    } else if (track) {
++      const auto visit = [&](float val, uint32_t idx) {
++        if (idx < left_skip) return;
++        if (__float_as_uint(val) != __float_as_uint(sample)) {
++          if (idx < mid) lo = max(lo, idx + 1);
++          else hi = min(hi, idx);
++          const auto bin = __float_as_uint(val) == __float_as_uint(problem.in[left_skip])
++                         ? candidate : extract_coarse_bin<kHistBits, kExactLowIdx>(val);
++          // A different value in the same coarse bin can outrank the
++          // sample. A hole in the initial K also prevents a direct write.
++          exclude |= bin==hot || idx-left_skip<problem.topk;
++          if (bin == hot) ++hits;
++          else stash(bin,idx);
++        } else ++hits;
++      };
++      const uint32_t full=problem.seq_len/kVecSize;
++      const uint32_t tail=full*kVecSize;
++      vec_t next,ahead;
++      if (tx<full) next.load(problem.in,tx);
++      if (tx+kBlockSize<full) ahead.load(problem.in,tx+kBlockSize);
++      for (uint32_t vi=tx;vi<full;vi+=kBlockSize) {
++        const auto cur=next;
++        if (vi+kBlockSize<full) next=ahead;
++        if (vi+2*kBlockSize<full) ahead.load(problem.in,vi+2*kBlockSize);
++#pragma unroll
++        for (uint32_t j=0;j<kVecSize;++j) visit(cur[j],vi*kVecSize+j);
++      }
++      if (tx<problem.seq_len-tail) visit(problem.in[tail+tx],tail+tx);
++      const auto total=warp::reduce_sum(hits);
++      if (tx%kWarpSize==0 && total) atomicAdd(&smem->histogram[hot],total);
++    } else {
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++        if (idx >= left_skip)
++          atomicAdd(&smem->histogram[extract_coarse_bin<kHistBits, true>(val)], 1);
++      });
++    }
++    __syncthreads();
++    if (find_threshold<kExactLowIdx>(problem.topk, problem.seq_len - left_skip, smem, problem.out)) {
++      // find_threshold already proved that the marked bucket exceeds K.
++      // Check every item before emitting an arithmetic progression in repair.
++      if (min(n1,n2)>=8 && smem->threshold_bin==upper_bin && smem->count_above==0) {
++        const uint32_t population=smem->bucket_size;
++        auto* limits=smem->histogram;
++        if (tx==0) { limits[0]=problem.seq_len; limits[1]=left_skip; }
++        __syncthreads();
++#pragma unroll
++        for (int d=32;d;d>>=1) {
++          first_upper=min(first_upper,__shfl_xor(first_upper,d,64));
++          end_upper=max(end_upper,__shfl_xor(end_upper,d,64));
++        }
++        if (tx%64==0) {
++          atomicMin(limits,first_upper);
++          atomicMax(limits+1,end_upper);
++        }
++        __syncthreads();
++        if (tx==0) {
++          const bool prefix=limits[0]-left_skip==population;
++          const bool suffix=problem.seq_len-limits[1]==population;
++          const bool proven=prefix || suffix;
++          const auto begin=prefix ? 0u : limits[1]-left_skip;
++          problem.out[2]=proven ? begin : 0;
++          problem.out[3]=proven ? problem.seq_len-left_skip : 0;
++        }
++        return;
++      }
++      if (!track || !equal || sparse_winners) {
++        if (tx == 0) problem.out[2] = problem.out[3] = 0;
++        return;
++      }
++      // The coarse histogram is dead. Publish bounds via unused result slots.
++      auto* bounds = smem->histogram;
++      if (tx == 0) { bounds[0] = left_skip; bounds[1] = problem.seq_len; bounds[2]=0; }
++      __syncthreads();
++#pragma unroll
++      for (int m = 32; m; m >>= 1) {
++        lo = max(lo, __shfl_xor(lo, m, 64));
++        hi = min(hi, __shfl_xor(hi, m, 64));
++      }
++      const auto excluded=__ballot(exclude);
++      if (tx % 64 == 0) {
++        if (excluded) atomicOr(bounds+2,1u);
++        atomicMax(bounds, lo);
++        atomicMin(bounds + 1, hi);
++      }
++      __syncthreads();
++      if (tx == 0) {
++        if (!bounds[2] && smem->threshold_bin==hot && smem->count_above==0) {
++          problem.out[2]=0;
++          problem.out[3]=problem.seq_len-left_skip;
++          return;
++        }
++        const uint32_t first = (bounds[0] + problem.topk + 3u) & ~3u;
++        const uint32_t last = bounds[1] & ~3u;
++        problem.out[2] = first - left_skip;
++        problem.out[3] = last > first ? last - first : 0;
++      }
+       return;
+-
++    }
++
++    const bool complete = min(n1,n2) < 8 && track && candidate != hot && candidate == smem->threshold_bin &&
++                          smem->count_above == 0 && smem->histogram[candidate] == problem.topk;
++    __syncthreads();
++    if (complete) return;
+     // Phase 3: Collect candidates. The native path uses fp32 boundaries for
+     // the second read; exact mode reuses the same bins as the histogram.
+     const auto threshold_bin = smem->threshold_bin;
+     const float v_hi = coarse_bin_lower_bound<kHistBits>(threshold_bin + 1);
+     const float v_lo = coarse_bin_lower_bound<kHistBits>(threshold_bin);
+     const auto topk = problem.topk;
+-    for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
+-      if constexpr (kExactLowIdx) {
+-        if (idx < left_skip) return;
+-      }
+-      const auto bin = kExactLowIdx ? extract_coarse_bin<kHistBits, true>(val) : 0;
+-      if (kExactLowIdx ? bin > threshold_bin : val >= v_hi) {
+-        const auto pos = atomicAdd(&smem->count_gt, 1);
+-        if (pos < topk) [[likely]] {
+-          problem.emit(pos, idx);
+-        }
+-      } else if (kExactLowIdx ? bin == threshold_bin : val >= v_lo) {
+-        const auto count_eq = atomicAdd(&smem->count_eq, 1);
+-        if (count_eq < kMaxNumTie) [[likely]] {
+-          smem->tie.values[count_eq] = {val, idx};
+-        }
+-      }
+-    });
++    // Normal finite thresholds have representable FP32 midpoints.
++    // Negative midpoint ties round down in ordered-key space.
++    const bool normal = (threshold_bin > 0x040 && threshold_bin < 0x7c0) ||
++                        (threshold_bin > 0x840 && threshold_bin < 0xfbf);
++    if (normal) {
++      const uint32_t open = threshold_bin < 0x800;
++      const auto lo = __uint_as_float(__float_as_uint(v_lo) - open);
++      const auto hi = __uint_as_float(__float_as_uint(v_hi) - open);
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++        if constexpr (kExactLowIdx) {
++          if (idx < left_skip) return;
++        }
++        if (val >= hi) {
++          const auto pos = atomicAdd(&smem->count_gt, 1);
++          if (pos < topk) [[likely]] {
++            problem.emit(pos, idx);
++          }
++        } else if (val >= lo) {
++          const auto count_eq = atomicAdd(&smem->count_eq, 1);
++          if (count_eq < kMaxNumTie) [[likely]] {
++            smem->tie.values[count_eq] = {val, idx};
++          }
++        }
++      });
++    } else {
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++        if constexpr (kExactLowIdx) {
++          if (idx < left_skip) return;
++        }
++        const auto bin = kExactLowIdx ? extract_coarse_bin<kHistBits, true>(val) : 0;
++        if (kExactLowIdx ? bin > threshold_bin : val >= v_hi) {
++          const auto pos = atomicAdd(&smem->count_gt, 1);
++          if (pos < topk) [[likely]] {
++            problem.emit(pos, idx);
++          }
++        } else if (kExactLowIdx ? bin == threshold_bin : val >= v_lo) {
++          const auto count_eq = atomicAdd(&smem->count_eq, 1);
++          if (count_eq < kMaxNumTie) [[likely]] {
++            smem->tie.values[count_eq] = {val, idx};
++          }
++        }
++      });
++    }
+ 
+     // Phase 4: Handle ties. Drive the output layout from the *collect* counts so it
+     // is self-consistent with the fp32 classification above (rather than the fp16
+@@ -1033,7 +1429,7 @@
+ constexpr uint32_t kReg2MaxSeqLen = Register2::kMaxSeqLen;  // 8192
+ constexpr uint32_t kReg4MaxSeqLen = Register4::kMaxSeqLen;  // 16384
+ 
+-#define TOPK_KERNEL __global__ __launch_bounds__(kBlockSize, kOccupancy)
++#define TOPK_KERNEL __global__ __attribute__((amdgpu_num_sgpr(80))) __launch_bounds__(kBlockSize, kOccupancy)
+ #ifndef USE_ROCM
+ #define CLUSTER_TOPK_KERNEL TOPK_KERNEL __cluster_dims__(1, kClusterSize, 1)
+ #endif
+@@ -1151,10 +1547,18 @@
+       .bias = offset - static_cast<int32_t>(rem),
+   };
+   __shared__ impl::MaxSmem<Register2::Smem, Register4::Smem, Streaming::Smem> smem;
+-  if (problem.seq_len <= Register2::kMaxSeqLen) {
+-    Register2::forward<kPDL, kExactLowIdx>(problem, &smem, rem);
+-  } else if (problem.seq_len <= Register4::kMaxSeqLen) {
+-    Register4::forward<kPDL, kExactLowIdx>(problem, &smem, rem);
++  if (problem.seq_len <= Register4::kMaxSeqLen) {
++    const auto center = rem + seq_len/2;
++    const auto common = impl::extract_coarse_bin<12,true>(problem.in[center]);
++    const auto probe = impl::extract_coarse_bin<12,true>(problem.in[rem + (threadIdx.x%64)]);
++    const bool aggregate = __popcll(__ballot(common == probe)) >= 16;
++    if (problem.seq_len <= Register2::kMaxSeqLen) {
++      if (aggregate) Register2::forward<kPDL,kExactLowIdx,true>(problem,&smem,rem);
++      else Register2::forward<kPDL,kExactLowIdx,false>(problem,&smem,rem);
++    } else {
++      if (aggregate) Register4::forward<kPDL,kExactLowIdx,true>(problem,&smem,rem);
++      else Register4::forward<kPDL,kExactLowIdx,false>(problem,&smem,rem);
++    }
+   } else {
+     Streaming::forward<kPDL, kExactLowIdx>(problem, &smem, rem);
+   }
+@@ -1165,12 +1569,26 @@
+       if (threadIdx.x == 0) {
+         out[0] = -2;
+         out[1] = selected[1];
++        const bool packed = problem.seq_len > Register4::kMaxSeqLen && selected[1] != 0;
++        out[2] = packed ? selected[2] : 0;
++        out[3] = packed ? selected[3] : 0;
+         const auto slot = atomicAdd(params.overflow, 1);
+         if (slot < params.capacity) params.overflow[1 + slot] = bx;
+       }
+       return;
+     }
+-    impl::emit_sorted(selected, out, seq_len, offset, reinterpret_cast<uint32_t*>(smem.storage));
++    if (problem.seq_len <= Register4::kMaxSeqLen) {
++      const uint32_t width = problem.seq_len <= Register2::kMaxSeqLen ? 8 : 16;
++      auto word = static_cast<uint32_t>(selected[threadIdx.x]);
++      const auto rank = impl::block_rank(__popc(word), reinterpret_cast<uint32_t*>(smem.storage));
++      auto pos = rank.before;
++      while (word) {
++        out[pos++] = problem.bias + static_cast<int32_t>(width*threadIdx.x + __ffs(word)-1);
++        word &= word-1;
++      }
++    }
++    else if (seq_len > 65536) impl::emit_wide(selected, out, seq_len, offset, reinterpret_cast<uint32_t*>(smem.storage));
++    else impl::emit_sorted(selected, out, seq_len, offset, reinterpret_cast<uint32_t*>(smem.storage));
+   }
+ #endif
+   // PDL trigger secondary at the end the block typically has no use, so ignore it

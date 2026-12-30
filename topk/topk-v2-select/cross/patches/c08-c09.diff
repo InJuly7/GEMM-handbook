@@ -1,0 +1,13 @@
+--- a/c08.cu
++++ b/c08.cu
+@@ -1504,8 +1504,8 @@
+   __shared__ impl::MaxSmem<Register2::Smem, Register4::Smem, Streaming::Smem> smem;
+   if (problem.seq_len <= Register4::kMaxSeqLen) {
+     const auto center = rem + seq_len/2;
+-    const auto common = impl::extract_coarse_bin<12,true>(problem.in[center]);
+-    const auto probe = impl::extract_coarse_bin<12,true>(problem.in[rem + (threadIdx.x%64)]);
++    const auto probe = impl::extract_coarse_bin<12,true>(problem.in[center-32+(threadIdx.x%64)]);
++    const auto common = __shfl(probe,32,64);
+     const bool aggregate = __popcll(__ballot(common == probe)) >= 16;
+     if (problem.seq_len <= Register2::kMaxSeqLen) {
+       if (aggregate) Register2::forward<kPDL,kExactLowIdx,true>(problem,&smem,rem,common);

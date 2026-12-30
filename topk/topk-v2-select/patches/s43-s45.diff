@@ -1,0 +1,11 @@
+--- a/s43.cu
++++ b/s43.cu
+@@ -929,7 +929,7 @@
+         if (pos < topk) [[likely]]
+           problem.emit(pos, idx);
+       } else if (kExactLowIdx ? bin == threshold_bin : val >= v_lo) {
+-        const auto count_eq = atomicAdd(&smem->count_eq, 1);
++        const auto count_eq = reserve_wave(&smem->count_eq);
+         if (count_eq < kMaxNumTie) [[likely]]
+           smem->tie.values[count_eq] = {val, idx};
+       }

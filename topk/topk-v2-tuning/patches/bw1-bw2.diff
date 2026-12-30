@@ -1,0 +1,11 @@
+--- bw1
++++ bw2
+@@ -1845,7 +1845,7 @@
+  * It must however land after the PDL wait, or the indexer overwrites it.
+  */
+ template <bool kPDL, bool kExactLowIdx>
+-TOPK_KERNEL void topk_ragged_kernel(const __grid_constant__ TopKRaggedParams params) {
++__global__ __attribute__((amdgpu_num_sgpr(84))) __launch_bounds__(kBlockSize, kOccupancy) void topk_ragged_kernel(const __grid_constant__ TopKRaggedParams params) {
+   device::enable_smem_spilling();
+   constexpr uint32_t kVecSize = impl::TopKStreaming::kVecSize;
+   const auto bx = blockIdx.x;

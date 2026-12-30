@@ -1,0 +1,20 @@
+--- a/f01.cu
++++ b/f02.cu
+@@ -1,6 +1,6 @@
+-// hipcc -O3 -std=c++20 --offload-arch=gfx938 f01.cu -o test && ./test C
++// hipcc -O3 -std=c++20 --offload-arch=gfx938 f02.cu -o test && ./test C
+ // DTK 26.04.1. SGLang 236bc3a6ced0abc3bb79f025cdd46e0946796759 vs 9a0f4fa266. Apache-2.0.
+-// f01 | share bn1 probes across waves
++// f02 | align the four scalar probe windows
+ // Upstream credits: vLLM persistent_topk.cuh and FlashInfer topk.cuh.
+ #include <hip/hip_runtime.h>
+ #include <hip/hip_fp16.h>
+@@ -669,7 +669,7 @@
+ #pragma unroll
+       for (uint32_t j=0;j<4;++j) {
+         const auto pivot=(j*2+1)*(length/8);
+-        const auto i=pivot+tx%64;
++        const auto i=((pivot+pad)&~3u)-pad+tx%64;
+         coverage+=__popcll(__ballot(upper-radix_key(in[physical(i)])<2048));
+       }
+       if (!tx) smem.digit=coverage*length>=128u*ties_left;

@@ -1,0 +1,30 @@
+--- ck5
++++ cq1
+@@ -1816,19 +1816,18 @@
+   // instead of the truncated list. Only marked rows reread their scores.
+   const bool scan = count > params.capacity;
+   __shared__ impl::RepairSmem smem;
+-  __shared__ bool marked;
+-  static_assert(sizeof(smem) + sizeof(marked) <= 27392);
+-  for (uint32_t i = blockIdx.x; i < (scan ? rows : count); i += gridDim.x) {
++  static_assert(sizeof(smem) <= 27392);
++  // One block per input row, and queue length cannot exceed rows.
++  const uint32_t i = blockIdx.x;
++  if (i < (scan ? rows : count)) {
+     const int32_t row = scan ? static_cast<int32_t>(i) : params.overflow[1 + i];
+-    if (row < 0 || static_cast<uint32_t>(row) >= rows) continue;
++    if (row < 0 || static_cast<uint32_t>(row) >= rows) return;
+     auto* out = params.topk_indices + static_cast<int64_t>(row) * kMaxTopK;
+     // The compact queue contains only marked rows.
+     if (scan) {
+-      if (threadIdx.x == 0) marked = out[0] == -2;
+-      __syncthreads();
+-      const bool repair = marked;
+-      __syncthreads();
+-      if (!repair) continue;
++      // The selector finished on this stream. Repair reads the marker
++      // before the first rank or histogram barrier, both precede stores.
++      if (out[0] != -2) return;
+     }
+     const auto start = params.row_starts ? params.row_starts[row] : 0;
+     impl::repair_exact(

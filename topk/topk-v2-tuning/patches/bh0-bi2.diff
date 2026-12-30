@@ -1,0 +1,99 @@
+--- bh0
++++ bi2
+@@ -615,7 +615,7 @@
+   const auto physical = [=](uint32_t i) { return i < split ? i : i + skip; };
+   // Finish reading metadata before any wave writes the output.
+   __syncthreads();
+-  const auto bin = hint >> 12;
++  const auto bin = (hint >> 12)&4095u;
+   // Subnormals, zero, infinities, NaNs and unhinted rows use the full key.
+   uint32_t threshold = narrow ? repair_boundary(bin) : 0u;
+   uint32_t limit = narrow ? repair_boundary(bin + 1) - threshold - 1 : 0xffffffffu;
+@@ -711,11 +711,12 @@
+     }
+     }
+   }
+-  bool resolved=false;
++  bool resolved=narrow && (hint>>31);
++  if (resolved) threshold=split;  // skip is zero, so physical(i) is still i.
+   // Only attempt this on long, uncompressed rows in normal finite bins.
+   // The hint already excludes every higher bin from ties_left.
+   bool attempt=false;
+-  if (narrow && !skip && length>=32768 && limit+1>=2048u) {
++  if (!resolved && narrow && !skip && length>=32768 && limit+1>=2048u) {
+     uint32_t near=0;
+     uint32_t repeats=0;
+ #pragma unroll
+@@ -938,7 +939,7 @@
+     repair_small(in, out, length - skip, offset, out[2], skip, smem);
+     return;
+   }
+-  const uint32_t bin = uint32_t(out[1]) >> 12;
++  const uint32_t bin = (uint32_t(out[1]) >> 12)&4095u;
+   const bool narrow = (bin > 0x040 && bin < 0x7c0) || (bin > 0x840 && bin < 0xfbf);
+   if (narrow) repair_impl<true>(in, out, length, offset, smem);
+   else repair_impl<false>(in, out, length, offset, smem);
+@@ -964,6 +965,7 @@
+     alignas(128) uint32_t count_gt;
+     uint32_t threshold_bin;
+     uint32_t repair_hint;
++    uint32_t different, better;
+     uint32_t warp_sum[kNumWarps];
+     // The coarse histogram is dead once find_threshold() has published
+     // threshold_bin, and the tie machinery only comes alive after that: the
+@@ -1234,6 +1236,7 @@
+     if (tx == 0) {
+       smem->count_eq = 0;
+       smem->count_gt = 0;
++      smem->different = smem->better = 0;
+     }
+     __syncthreads();
+     PDLWaitPrimary<kUsePDL>();
+@@ -1323,7 +1326,7 @@
+       });
+       if (hits) atomicAdd(&smem->histogram[hot], hits);
+     } else if (track) {
+-      uint32_t higher=0;
++      uint32_t higher=0,different=0,better=0;
+       const auto visit = [&](float val, uint32_t idx) {
+         if (idx < left_skip) return;
+         if (__float_as_uint(val) != __float_as_uint(sample)) {
+@@ -1336,7 +1339,11 @@
+           // A different value in the same coarse bin can outrank the
+           // sample. A hole in the initial K also prevents a direct write.
+           exclude |= bin==hot || idx-left_skip<problem.topk;
+-          if (bin == hot) ++hits;
++          if (bin == hot) {
++            ++hits;
++            ++different;
++            better+=val>sample;
++          }
+           else { higher+=bin>hot; stash(bin,idx); }
+         } else ++hits;
+       };
+@@ -1403,6 +1410,8 @@
+       if (tx<problem.seq_len-tail) visit(problem.in[tail+tx],tail+tx);
+       const auto total=warp::reduce_sum(hits);
+       if (tx%kWarpSize==0 && total) atomicAdd(&smem->histogram[hot],total);
++      if (different) atomicAdd(&smem->different,different);
++      if (better) atomicAdd(&smem->better,better);
+       if (higher) atomicAdd(&smem->count_gt,higher);
+     } else {
+       for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
+@@ -1481,6 +1490,16 @@
+         problem.out[2] = first - left_skip;
+         const auto removed=last>first ? last-first : 0u;
+         problem.out[3]=removed>=2048u ? removed : 0u;
++        // Reserve bit 31 only on uncompressed, regular, single-hot rows.
++        const bool normal=(hot>0x040 && hot<0x7c0) || (hot>0x840 && hot<0xfbf);
++        if (direct && normal && removed<2048u) {
++          const auto above=smem->count_gt+smem->better;
++          const auto copies=smem->histogram[hot]-smem->different;
++          if (above<problem.topk && above+copies>=problem.topk) {
++            problem.out[1]=static_cast<int32_t>(0x80000000u|(hot<<12)|(problem.topk-above));
++            problem.out[2]=static_cast<int32_t>(extract_exact_bin<true>(sample));
++          }
++        }
+       }
+       return;
+     }

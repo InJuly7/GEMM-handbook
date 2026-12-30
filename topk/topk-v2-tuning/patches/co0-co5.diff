@@ -1,0 +1,108 @@
+--- co0
++++ co5
+@@ -758,8 +758,7 @@
+     }
+     }
+   }
+-  bool resolved=narrow && (hint>>31);
+-  if (resolved) threshold=split;  // Uncompressed exact rank from the first scan.
++  bool resolved=false;
+   // Only attempt this on long, uncompressed rows in normal finite bins.
+   // The hint already excludes every higher bin from ties_left.
+   bool attempt=false;
+@@ -995,6 +994,95 @@
+       return;
+     }
+     repair_small(in, out, length - skip, offset, out[2], skip, smem);
++    return;
++  }
++  if (!skip && (uint32_t(out[1])>>31)) {
++    const uint32_t hint=out[1];
++    const uint32_t threshold=out[2];
++    const uint32_t bin=(hint>>12)&4095u;
++    uint32_t ties_left=hint&4095u;
++    const auto cutoff=__uint_as_float(threshold^(bin<0x800 ? ~0u : 0x80000000u));
++    const auto tx=threadIdx.x;
++    constexpr uint32_t threads=TopKConfig::kBlockSize;
++    constexpr uint32_t k=TopKConfig::kMaxTopK;
++    constexpr bool narrow=true;
++    constexpr uint32_t split=0;
++    const auto physical=[](uint32_t i){return i;};
++    __syncthreads();
++    constexpr uint32_t span=threads*32;
++    constexpr uint32_t words=1;
++    const uint32_t rem=(reinterpret_cast<uintptr_t>(in)/sizeof(float))&3u;
++    const auto extent=length+rem;
++    uint32_t base=0;
++    for (uint32_t start=0;start<extent && base<k;start+=span) {
++      // Store one byte for each aligned float4. Low nibble denotes ties,
++      // high nibble denotes strictly greater scores.
++      auto bytes=reinterpret_cast<unsigned char*>(smem.packed);
++      const uint32_t size=min(span,extent-start);
++      for (uint32_t it=tx;it<threads*8;it+=threads) {
++        const uint32_t i=start+it*4;
++        uint32_t mask=0;
++        if (i>=rem && i+4<=extent) {
++          AlignedVector<float,4> v;
++          v.load(in+physical(i-rem));
++  #pragma unroll
++          for (uint32_t j=0;j<4;++j) {
++            const auto key=extract_exact_bin<true>(v[j]);
++            const bool eq=narrow ? v[j]==cutoff : key==threshold;
++            const bool gt=narrow ? v[j]>cutoff : key>threshold;
++            mask |= (uint32_t(eq) | (uint32_t(gt)<<4)) << j;
++          }
++        } else if (i<extent) {
++  #pragma unroll
++          for (uint32_t j=0;j<4;++j) {
++            const auto index=i+j-rem;
++            if (index>=length) continue;
++            const auto v=in[physical(index)];
++            const auto key=extract_exact_bin<true>(v);
++            const bool eq=narrow ? v==cutoff : key==threshold;
++            const bool gt=narrow ? v>cutoff : key>threshold;
++            mask |= (uint32_t(eq) | (uint32_t(gt)<<4)) << j;
++          }
++        }
++        bytes[it]=static_cast<unsigned char>(mask);
++      }
++      __syncthreads();
++      const auto compact=[](uint32_t x) {
++        x = (x & 0x000f000fu) | ((x>>4)&0x00f000f0u);
++        return (x&255u) | ((x>>8)&0xff00u);
++      };
++      auto a=smem.packed[2*tx],b=smem.packed[2*tx+1];
++      uint32_t tied[1]={compact(a) | (compact(b)<<16)};
++      uint32_t result[1]={compact(a>>4) | (compact(b>>4)<<16)};
++      const auto count=__popc(tied[0])+(__popc(result[0])<<16);
++      static_assert(span < 65536);
++      const auto both = cache_rank(count, smem.sums);
++      uint32_t before = both.before & 65535u;
++      const auto used = min(ties_left, both.total & 65535u);
++      const BlockRank rank{(both.before >> 16) + min(before, ties_left), (both.total >> 16) + used};
++      auto word = tied[0];
++      if (before >= ties_left) word = 0;
++      else if (before + __popc(word) > ties_left) {
++        auto rest = word;
++        for (uint32_t j = before; j < ties_left; ++j) rest &= rest - 1;
++        word ^= rest;
++      }
++      result[0] |= word;
++      ties_left -= used;
++      // Keep span results in order until the entire row is ready.
++      static_assert(words==1 && k==threads*2);
++      uint32_t slot=base+rank.before, remaining=result[0];
++      while (remaining) {
++        const uint32_t logical=start+32*tx+__ffs(remaining)-1-rem;
++        smem.edge[slot++]=logical;
++        remaining&=remaining-1;
++      }
++      base+=rank.total;
++    }
++    __syncthreads();
++    #pragma unroll
++    for (uint32_t p=tx;p<k;p+=threads)
++      out[p]=offset+static_cast<int32_t>(physical(smem.edge[p]));
+     return;
+   }
+   const uint32_t bin = (uint32_t(out[1]) >> 12)&4095u;

@@ -1,0 +1,33 @@
+--- ck5
++++ cp5
+@@ -753,9 +753,27 @@
+       }
+       __syncthreads();
+       static_assert(k==threads*2);
+-#pragma unroll
+-      for (uint32_t p=tx;p<k;p+=threads)
+-        out[p]=offset+static_cast<int32_t>(physical(uint32_t(indices[p])));
++      // The buffer is always int32-aligned. Preserve the original
++      // coalesced scalar path if wider alignment is unavailable.
++      constexpr uint32_t width=4;
++      typedef int32_t Group __attribute__((ext_vector_type(4),may_alias));
++      static_assert(sizeof(Group)==width*sizeof(int32_t));
++      if (!(reinterpret_cast<uintptr_t>(out)&(sizeof(Group)-1))) {
++        if (tx<k/width) {
++          Group result;
++#pragma unroll
++          for (uint32_t j=0;j<width/2;++j) {
++            const auto pair=smem.packed[(width/2)*tx+j];
++            result[2*j]=offset+static_cast<int32_t>(physical(pair&65535u));
++            result[2*j+1]=offset+static_cast<int32_t>(physical(pair>>16));
++          }
++          reinterpret_cast<Group*>(out)[tx]=result;
++        }
++      } else {
++  #pragma unroll
++        for (uint32_t p=tx;p<k;p+=threads)
++          out[p]=offset+static_cast<int32_t>(physical(uint32_t(indices[p])));
++      }
+       return;
+     }
+     }

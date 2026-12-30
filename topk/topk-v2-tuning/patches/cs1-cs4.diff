@@ -1,0 +1,41 @@
+--- cs1
++++ cs4
+@@ -685,8 +685,6 @@
+     smem.packed[tx]=smem.packed[tx+threads]=0;
+     __syncthreads();
+     if (smem.digit) {
+-    const uint32_t proposed=smem.digit;
+-    if (proposed>=2048) {
+     AlignedVector<float,4> cache[stripes];
+ #pragma unroll
+     for (uint32_t s=0;s<stripes;++s) {
+@@ -701,6 +699,8 @@
+         }
+       }
+     }
++    const uint32_t proposed=smem.digit;
++    if (proposed>=2048) {
+       const uint32_t key=upper-proposed;
+       const float cut=__uint_as_float(key^mask);
+       auto* bytes=reinterpret_cast<unsigned char*>(smem.packed);
+@@ -755,20 +755,6 @@
+       // Failed rank proposal. All mask consumers reached cache_rank.
+       smem.packed[tx]=smem.packed[tx+threads]=0;
+       __syncthreads();
+-    }
+-    AlignedVector<float,4> cache[stripes];
+-#pragma unroll
+-    for (uint32_t s=0;s<stripes;++s) {
+-      const uint32_t i=(s*threads+tx)*4;
+-      if ((s*threads+tx)*4>=length+pad) continue;
+-      if (i>=pad && i+4<=length+pad) cache[s].load(in+physical(i-pad));
+-      else {
+-#pragma unroll
+-        for (uint32_t j=0;j<4;++j) {
+-          const uint32_t ix=i+j-pad;
+-          cache[s][j]=ix<length ? in[physical(ix)] : -__uint_as_float(0x7f800000u);
+-        }
+-      }
+     }
+ #pragma unroll
+     for (uint32_t s=0;s<stripes;++s) {

@@ -1,0 +1,140 @@
+--- a/q09.cu
++++ b/q09.cu
+@@ -698,6 +698,7 @@
+   struct Smem {
+     using kHistVec = AlignedVector<uint32_t, kHistSize / kBlockSize>;
+     alignas(128) uint32_t count_eq;
++    uint32_t trial_count;
+     alignas(128) uint32_t count_gt;
+     uint32_t threshold_bin;
+     uint32_t repair_hint;
+@@ -958,19 +959,57 @@
+     if (tx == 0) {
+       smem->count_eq = 0;
+       smem->count_gt = 0;
++      smem->trial_count = 0;
+     }
+     __syncthreads();
+     PDLWaitPrimary<kUsePDL>();
+ 
+     // Phase 1: Load and build histogram
+-    for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
+-      if constexpr (kExactLowIdx) {
+-        if (idx < left_skip) return;
+-      }
++    // Both halves of every wave inspect the same 32 valid elements.
++    const auto probe_start = left_skip + (problem.seq_len - left_skip) / 2;
++    const auto probe = problem.in[probe_start + tx % kWarpSize];
++    const auto key = extract_coarse_bin<kHistBits, true>(probe);
++    const auto first_key = __shfl(key, 0, 32);
++    const auto mask = static_cast<uint32_t>(__ballot(key == first_key));
++    // The first distinct key is a second candidate, not a proof of dominance.
++    const int lane = __popc(mask) >= 16 ? 0 : __ffs(~mask) - 1;
++    const auto sample = __shfl(probe, lane, 32);
++    const auto hot = __shfl(key, lane, 32);
++    const bool common = __popc(static_cast<uint32_t>(__ballot(key == hot))) >= 16;
++    if (common) {
++      uint32_t hits = 0, seen_above = 0;
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++        if constexpr (kExactLowIdx) {
++          if (idx < left_skip) return;
++        }
++        if (__float_as_uint(val) == __float_as_uint(sample)) { ++hits; return; }
+       const auto bin = extract_coarse_bin<kHistBits, kExactLowIdx>(val);
+-      atomicAdd(&smem->histogram[bin], 1);
+-    });
+-    __syncthreads();
++        if (bin == hot) ++hits;
++        else {
++          atomicAdd(&smem->histogram[bin], 1);
++          if (bin > hot && ++seen_above <= 4) {
++            const auto pos = atomicAdd(&smem->trial_count, 1u);
++            if (pos < problem.topk) problem.emit(pos, idx);
++          }
++        }
++      });
++      // Saturation forces the complete histogram path.
++      if (seen_above > 4) atomicOr(&smem->trial_count, 0x80000000u);
++      if (hits) atomicAdd(&smem->histogram[hot], hits);
++    } else {
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++        if constexpr (kExactLowIdx) {
++          if (idx < left_skip) return;
++        }
++        const auto bin = extract_coarse_bin<kHistBits, kExactLowIdx>(val);
++        atomicAdd(&smem->histogram[bin], 1);
++      });
++    }
++    __syncthreads();
++
++    // Exactly K scores strictly above the sampled bucket imply a complete set.
++    // Otherwise the normal selector overwrites the entire scratch result or its marker.
++    if (smem->trial_count == problem.topk) return;
+ 
+     // Phase 2: Find the threshold bin
+     if (find_threshold<kExactLowIdx>(problem.topk, problem.seq_len - (kExactLowIdx ? left_skip : 0), smem, problem.out))
+@@ -982,23 +1021,49 @@
+     const float v_hi = coarse_bin_lower_bound<kHistBits>(threshold_bin + 1);
+     const float v_lo = coarse_bin_lower_bound<kHistBits>(threshold_bin);
+     const auto topk = problem.topk;
+-    for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
+-      if constexpr (kExactLowIdx) {
+-        if (idx < left_skip) return;
+-      }
+-      const auto bin = kExactLowIdx ? extract_coarse_bin<kHistBits, true>(val) : 0;
+-      if (kExactLowIdx ? bin > threshold_bin : val >= v_hi) {
+-        const auto pos = atomicAdd(&smem->count_gt, 1);
+-        if (pos < topk) [[likely]] {
+-          problem.emit(pos, idx);
++    // Normal finite thresholds have representable FP32 midpoints.
++    // Negative midpoint ties round down in ordered-key space.
++    const bool normal = (threshold_bin > 0x040 && threshold_bin < 0x7c0) ||
++                        (threshold_bin > 0x840 && threshold_bin < 0xfbf);
++    if (normal) {
++      const uint32_t open = threshold_bin < 0x800;
++      const auto lo = __uint_as_float(__float_as_uint(v_lo) - open);
++      const auto hi = __uint_as_float(__float_as_uint(v_hi) - open);
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++        if constexpr (kExactLowIdx) {
++          if (idx < left_skip) return;
+         }
+-      } else if (kExactLowIdx ? bin == threshold_bin : val >= v_lo) {
+-        const auto count_eq = atomicAdd(&smem->count_eq, 1);
+-        if (count_eq < kMaxNumTie) [[likely]] {
+-          smem->tie.values[count_eq] = {val, idx};
++        if (val >= hi) {
++          const auto pos = atomicAdd(&smem->count_gt, 1);
++          if (pos < topk) [[likely]] {
++            problem.emit(pos, idx);
++          }
++        } else if (val >= lo) {
++          const auto count_eq = atomicAdd(&smem->count_eq, 1);
++          if (count_eq < kMaxNumTie) [[likely]] {
++            smem->tie.values[count_eq] = {val, idx};
++          }
+         }
+-      }
+-    });
++      });
++    } else {
++      for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
++        if constexpr (kExactLowIdx) {
++          if (idx < left_skip) return;
++        }
++        const auto bin = kExactLowIdx ? extract_coarse_bin<kHistBits, true>(val) : 0;
++        if (kExactLowIdx ? bin > threshold_bin : val >= v_hi) {
++          const auto pos = atomicAdd(&smem->count_gt, 1);
++          if (pos < topk) [[likely]] {
++            problem.emit(pos, idx);
++          }
++        } else if (kExactLowIdx ? bin == threshold_bin : val >= v_lo) {
++          const auto count_eq = atomicAdd(&smem->count_eq, 1);
++          if (count_eq < kMaxNumTie) [[likely]] {
++            smem->tie.values[count_eq] = {val, idx};
++          }
++        }
++      });
++    }
+ 
+     // Phase 4: Handle ties. Drive the output layout from the *collect* counts so it
+     // is self-consistent with the fp32 classification above (rather than the fp16

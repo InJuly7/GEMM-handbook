@@ -1,0 +1,35 @@
+--- a/s40.cu
++++ b/s40.cu
+@@ -867,14 +867,21 @@
+     const uint32_t tail = problem.seq_len - tail_start;
+ 
+     // Phase 1: load full vectors + build histogram
++    const auto register_key = [](float v) -> uint32_t {
++      uint32_t bits = __float_as_uint(v);
++      uint32_t h = __half_as_ushort(__float2half_rn(v));
++      uint32_t key = (h & 0x8000u) ? (h ^ 0xffffu) : (h ^ 0x8000u);
++      if (bits == 0x80000000u) key = 0x8000u;
++      return (bits & 0x7fffffffu) > 0x7f800000u ? 0u : (key >> 4);
++    };
+     const auto pivot = problem.in[left_skip + (problem.seq_len - left_skip) / 2];
+-    const auto hot = extract_coarse_bin<kHistBits, true>(pivot);
++    const auto hot = register_key(pivot);
+     uint32_t hits = 0;
+     const auto count_bin = [&](float val, uint32_t idx) {
+       if constexpr (kExactLowIdx) {
+         if (idx < left_skip) return;
+       }
+-      const auto bin = extract_coarse_bin<kHistBits, true>(val);
++      const auto bin = register_key(val);
+       if (bin == hot) ++hits;
+       else atomicAdd(&smem->histogram[bin], 1);
+     };
+@@ -915,7 +922,7 @@
+       if constexpr (kExactLowIdx) {
+         if (idx < left_skip) return;
+       }
+-      const auto bin = kExactLowIdx ? extract_coarse_bin<kHistBits, true>(val) : 0;
++      const auto bin = kExactLowIdx ? register_key(val) : 0;
+       if (kExactLowIdx ? bin > threshold_bin : val >= v_hi) {
+         const auto pos = atomicAdd(&smem->count_gt, 1);
+         if (pos < topk) [[likely]]

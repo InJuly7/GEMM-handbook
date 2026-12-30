@@ -1,0 +1,17 @@
+--- a/s21.cu
++++ b/s21.cu
+@@ -1000,6 +1000,14 @@
+     // Exactly K scores strictly above the sampled bucket imply a complete set.
+     // Otherwise the normal selector overwrites the entire scratch result or its marker.
+     if (smem->trial_count == problem.topk) return;
++    if (m == n && smem->trial_count < problem.topk && smem->histogram[m] > kMaxNumTie) {
++      // The sampled bucket covers rank K and must overflow. Publish the ordinary hint.
++      if (tx == 0) {
++        problem.out[0] = -2;
++        problem.out[1] = (m << 12) | (problem.topk - smem->trial_count);
++      }
++      return;
++    }
+ 
+     // Phase 2: Find the threshold bin
+     if (find_threshold<kExactLowIdx>(problem.topk, problem.seq_len - (kExactLowIdx ? left_skip : 0), smem, problem.out))

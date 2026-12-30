@@ -1,0 +1,19 @@
+--- a/s36.cu
++++ b/s36.cu
+@@ -972,9 +972,13 @@
+     PDLWaitPrimary<kUsePDL>();
+ 
+     // Phase 1: Load and build histogram
+-    // Both halves of every wave inspect the same 32 valid elements.
+-    const auto probe_start = left_skip + (problem.seq_len - left_skip) / 2;
+-    const auto probe = problem.in[probe_start + tx % kWarpSize];
++    // Each half-wave reads 4 groups of 8 values.
++    // The streaming route is longer than 16K, so the last group fits.
++    constexpr uint32_t groups = 4, width = 32 / groups;
++    const uint32_t lane_id = tx % kWarpSize;
++    const auto step = (problem.seq_len - left_skip) / (2 * groups);
++    const auto pos = left_skip + (2 * (lane_id / width) + 1) * step + lane_id % width;
++    const auto probe = problem.in[pos];
+     const auto key = extract_coarse_bin<kHistBits, true>(probe);
+     const auto first_key = __shfl(key, 0, 32);
+     const auto mask = static_cast<uint32_t>(__ballot(key == first_key));

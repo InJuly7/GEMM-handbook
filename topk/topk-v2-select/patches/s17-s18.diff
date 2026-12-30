@@ -1,0 +1,26 @@
+--- a/s17.cu
++++ b/s17.cu
+@@ -868,12 +868,15 @@
+     const auto pivot = problem.in[left_skip + (problem.seq_len - left_skip) / 2];
+     const auto hot = extract_coarse_bin<kHistBits, true>(pivot);
+     uint32_t hits = 0;
++    const auto other = extract_coarse_bin<kHistBits, true>(problem.in[left_skip]);
++    uint32_t extra = 0;
+     const auto count_bin = [&](float val, uint32_t idx) {
+       if constexpr (kExactLowIdx) {
+         if (idx < left_skip) return;
+       }
+       const auto bin = extract_coarse_bin<kHistBits, true>(val);
+       if (bin == hot) ++hits;
++      else if (bin == other) ++extra;
+       else atomicAdd(&smem->histogram[bin], 1);
+     };
+     vec_t local_vecs[kLocalVecs];
+@@ -896,6 +899,7 @@
+       count_bin(problem.in[idx], idx);
+     }
+     if (hits) atomicAdd(&smem->histogram[hot], hits);
++    if (extra) atomicAdd(&smem->histogram[other], extra);
+     __syncthreads();
+ 
+     // Phase 2: Find the threshold bin

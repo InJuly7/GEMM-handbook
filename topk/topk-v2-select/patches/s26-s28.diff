@@ -1,0 +1,27 @@
+--- a/s26.cu
++++ b/s26.cu
+@@ -976,7 +976,7 @@
+     if (bx == by || bx == bz || by == bz) {
+       const auto hot = bx == by ? bx : bz;
+       const auto sample = bx == by ? x : z;
+-      uint32_t hits = 0;
++      uint32_t hits = 0, seen_above = 0;
+       for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {
+         if constexpr (kExactLowIdx) {
+           if (idx < left_skip) return;
+@@ -986,12 +986,14 @@
+         if (bin == hot) ++hits;
+         else {
+           atomicAdd(&smem->histogram[bin], 1);
+-          if (bin > hot) {
++          if (bin > hot && ++seen_above <= 4) {
+             const auto pos = atomicAdd(&smem->trial_count, 1u);
+             if (pos < problem.topk) problem.emit(pos, idx);
+           }
+         }
+       });
++      // Saturation forces the complete histogram path.
++      if (seen_above > 4) atomicOr(&smem->trial_count, 0x80000000u);
+       if (hits) atomicAdd(&smem->histogram[hot], hits);
+     } else {
+       for_each_input(problem.in, problem.seq_len, [&](float val, uint32_t idx) {

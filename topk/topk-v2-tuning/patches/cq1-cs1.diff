@@ -1,0 +1,94 @@
+--- cq1
++++ cs1
+@@ -672,11 +672,90 @@
+         const auto distance=upper-radix_key(probes[j]);
+         coverage+=__popcll(__ballot(distance<2048));
+       }
+-      if (!tx) smem.digit=coverage*length>=128u*ties_left;
++      const uint32_t probe=upper-radix_key(probes[0]);
++      const auto support=__ballot(probe>=2048 && probe<=limit && probes[0]==probes[1]);
++      uint32_t proposal=0;
++      if (__popcll(support)>=8) {
++        const auto first=__shfl(probe,__ffsll(support)-1,64);
++        const auto last=__shfl(probe,63-__clzll(support),64);
++        proposal=min(first,last);
++      }
++      if (!tx) smem.digit=proposal ? proposal : uint32_t(coverage*length>=128u*ties_left);
+     }
+     smem.packed[tx]=smem.packed[tx+threads]=0;
+     __syncthreads();
+     if (smem.digit) {
++    const uint32_t proposed=smem.digit;
++    if (proposed>=2048) {
++    AlignedVector<float,4> cache[stripes];
++#pragma unroll
++    for (uint32_t s=0;s<stripes;++s) {
++      const uint32_t i=(s*threads+tx)*4;
++      if ((s*threads+tx)*4>=length+pad) continue;
++      if (i>=pad && i+4<=length+pad) cache[s].load(in+physical(i-pad));
++      else {
++#pragma unroll
++        for (uint32_t j=0;j<4;++j) {
++          const uint32_t ix=i+j-pad;
++          cache[s][j]=ix<length ? in[physical(ix)] : -__uint_as_float(0x7f800000u);
++        }
++      }
++    }
++      const uint32_t key=upper-proposed;
++      const float cut=__uint_as_float(key^mask);
++      auto* bytes=reinterpret_cast<unsigned char*>(smem.packed);
++#pragma unroll
++      for (uint32_t s=0;s<stripes;++s) {
++        uint32_t v=0;
++        if (s<stripes && (s*threads+tx)*4<length+pad) {
++#pragma unroll
++          for (uint32_t j=0;j<4;++j) {
++            const auto f=cache[s][j];
++            v|=(uint32_t(f==cut) | (uint32_t(f>cut)<<4))<<j;
++          }
++        }
++        bytes[tx+s*threads]=static_cast<unsigned char>(v);
++      }
++      __syncthreads();
++      const auto compact=[](uint32_t v) {
++        v=(v&0x000f000fu) | ((v>>4)&0x00f000f0u);
++        return (v&255u) | ((v>>8)&0xff00u);
++      };
++      const auto z=tx<stripes*threads/4 ? smem.packed[tx] : 0u;
++      auto eq=compact(z);
++      const auto gt=compact(z>>4);
++      const auto both=cache_rank(__popc(eq)+(__popc(gt)<<16),smem.sums);
++      const uint32_t higher=both.total>>16;
++      const uint32_t quota=k-higher;
++      if (quota<=(both.total&65535u)) {
++      const uint32_t before=both.before&65535u;
++      uint32_t pos=(both.before>>16)+min(before,quota);
++      if (before>=quota) eq=0;
++      else if (before+__popc(eq)>quota) {
++        auto rest=eq;
++        for (uint32_t j=before;j<quota;++j) rest&=rest-1;
++        eq^=rest;
++      }
++      static_assert(stripes*4*threads<=65536);
++      using Index16 [[gnu::may_alias]] = uint16_t;
++      auto* indices=reinterpret_cast<Index16*>(smem.packed);
++      auto word=eq|gt;
++      while (word) {
++        const uint32_t i=16*tx+__ffs(word)-1-pad;
++        indices[pos++]=static_cast<uint16_t>(i);
++        word&=word-1;
++      }
++      __syncthreads();
++      static_assert(k==threads*2);
++#pragma unroll
++      for (uint32_t p=tx;p<k;p+=threads)
++        out[p]=offset+static_cast<int32_t>(physical(uint32_t(indices[p])));
++      return;
++      }
++      // Failed rank proposal. All mask consumers reached cache_rank.
++      smem.packed[tx]=smem.packed[tx+threads]=0;
++      __syncthreads();
++    }
+     AlignedVector<float,4> cache[stripes];
+ #pragma unroll
+     for (uint32_t s=0;s<stripes;++s) {

@@ -1,0 +1,22 @@
+--- a/b31.cu
++++ b/b31.cu
+@@ -1257,13 +1257,17 @@
+ #pragma unroll
+       for (int m = 32; m; m >>= 1) {
+         lo = max(lo, __shfl_xor(lo, m, 64));
+-        hi = min(hi, __shfl_xor(hi, m, 64));
++      }
++      const auto has_right=__ballot(hi < problem.seq_len);
++      if (has_right) {
++#pragma unroll
++        for (int m = 32; m; m >>= 1) hi = min(hi, __shfl_xor(hi, m, 64));
+       }
+       const auto excluded=__ballot(exclude);
+       if (tx % 64 == 0) {
+         if (excluded) atomicOr(bounds+2,1u);
+         atomicMax(bounds, lo);
+-        atomicMin(bounds + 1, hi);
++        if (has_right) atomicMin(bounds + 1, hi);
+       }
+       __syncthreads();
+       if (tx == 0) {

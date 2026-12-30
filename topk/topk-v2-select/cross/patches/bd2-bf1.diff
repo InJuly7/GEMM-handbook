@@ -1,0 +1,69 @@
+--- a/bd2.cu
++++ b/bd2.cu
+@@ -1,6 +1,6 @@
+-// hipcc -O3 -std=c++20 --offload-arch=gfx938 bd2.cu -o test && ./test C
++// hipcc -O3 -std=c++20 --offload-arch=gfx938 bf1.cu -o test && ./test C
+ // DTK 26.04.1. SGLang 236bc3a6ced0abc3bb79f025cdd46e0946796759 vs 9a0f4fa266. Apache-2.0.
+-// bd2 | ay3 compare two packed pairs
++// bf1 | bd2 verify 2 stripes per branch with look-ahead
+ // Upstream credits: vLLM persistent_topk.cuh and FlashInfer topk.cuh.
+ #include <hip/hip_runtime.h>
+ #include <hip/hip_fp16.h>
+@@ -1346,22 +1346,43 @@
+       };
+       const uint32_t full=problem.seq_len/kVecSize;
+       const uint32_t tail=full*kVecSize;
+-      vec_t next,ahead;
+-      if (tx<full) next.load(problem.in,tx);
+-      if (tx+kBlockSize<full) ahead.load(problem.in,tx+kBlockSize);
+-      for (uint32_t vi=tx;vi<full;vi+=kBlockSize) {
+-        const auto cur=next;
+-        if (vi+kBlockSize<full) next=ahead;
+-        if (vi+2*kBlockSize<full) ahead.load(problem.in,vi+2*kBlockSize);
+-        const uint64_t pair=uint64_t(__float_as_uint(sample))*0x100000001ull;
+-        uint64_t halves[2];
+-        __builtin_memcpy(halves,&cur,sizeof(halves));
+-        const bool same=vi*kVecSize>=left_skip && halves[0]==pair && halves[1]==pair;
+-        if (same) hits+=kVecSize;
++      constexpr uint32_t group=2;
++      uint32_t vi=tx;
++      const uint64_t pair=uint64_t(__float_as_uint(sample))*0x100000001ull;
++      vec_t buf[group];
++      if (vi+(group-1)*kBlockSize<full) {
++#pragma unroll
++        for (unsigned s=0;s<group;++s) buf[s].load(problem.in,vi+s*kBlockSize);
++      }
++      for (;vi+(group-1)*kBlockSize<full;vi+=group*kBlockSize) {
++        vec_t cur[group];
++#pragma unroll
++        for (unsigned s=0;s<group;++s) cur[s]=buf[s];
++        if (vi+(2*group-1)*kBlockSize<full) {
++#pragma unroll
++          for (unsigned s=0;s<group;++s) buf[s].load(problem.in,vi+(group+s)*kBlockSize);
++        }
++        bool same=vi*kVecSize>=left_skip;
++#pragma unroll
++        for (unsigned s=0;s<group;++s) {
++          uint64_t halves[2];
++          __builtin_memcpy(halves,&cur[s],sizeof(halves));
++          same &= halves[0]==pair && halves[1]==pair;
++        }
++        if (same) hits+=group*kVecSize;
+         else {
+ #pragma unroll
+-          for (uint32_t j=0;j<kVecSize;++j) visit(cur[j],vi*kVecSize+j);
+-        }
++          for (unsigned s=0;s<group;++s) {
++#pragma unroll
++            for (unsigned j=0;j<kVecSize;++j) visit(cur[s][j],(vi+s*kBlockSize)*kVecSize+j);
++          }
++        }
++      }
++      for (;vi<full;vi+=kBlockSize) {
++        vec_t cur;
++        cur.load(problem.in,vi);
++#pragma unroll
++        for (unsigned j=0;j<kVecSize;++j) visit(cur[j],vi*kVecSize+j);
+       }
+       if (tx<problem.seq_len-tail) visit(problem.in[tail+tx],tail+tx);
+       const auto total=warp::reduce_sum(hits);

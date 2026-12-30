@@ -1,0 +1,130 @@
+--- bh0
++++ bl0
+@@ -615,7 +615,7 @@
+   const auto physical = [=](uint32_t i) { return i < split ? i : i + skip; };
+   // Finish reading metadata before any wave writes the output.
+   __syncthreads();
+-  const auto bin = hint >> 12;
++  const auto bin = (hint >> 12)&4095u;
+   // Subnormals, zero, infinities, NaNs and unhinted rows use the full key.
+   uint32_t threshold = narrow ? repair_boundary(bin) : 0u;
+   uint32_t limit = narrow ? repair_boundary(bin + 1) - threshold - 1 : 0xffffffffu;
+@@ -711,11 +711,12 @@
+     }
+     }
+   }
+-  bool resolved=false;
++  bool resolved=narrow && (hint>>31);
++  if (resolved) threshold=split;  // Uncompressed exact rank from the first scan.
+   // Only attempt this on long, uncompressed rows in normal finite bins.
+   // The hint already excludes every higher bin from ties_left.
+   bool attempt=false;
+-  if (narrow && !skip && length>=32768 && limit+1>=2048u) {
++  if (!(hint>>30) && narrow && !skip && length>=32768 && limit+1>=2048u) {
+     uint32_t near=0;
+     uint32_t repeats=0;
+ #pragma unroll
+@@ -938,7 +939,7 @@
+     repair_small(in, out, length - skip, offset, out[2], skip, smem);
+     return;
+   }
+-  const uint32_t bin = uint32_t(out[1]) >> 12;
++  const uint32_t bin = (uint32_t(out[1]) >> 12)&4095u;
+   const bool narrow = (bin > 0x040 && bin < 0x7c0) || (bin > 0x840 && bin < 0xfbf);
+   if (narrow) repair_impl<true>(in, out, length, offset, smem);
+   else repair_impl<false>(in, out, length, offset, smem);
+@@ -1272,7 +1273,48 @@
+     const auto target = __shfl(value,primary == upper_bin ? 8 : second_lane,64);
+     bool exclude=false;
+     uint32_t first_upper=problem.seq_len, end_upper=left_skip;
+-    if (min(n1,n2) >= 8) {
++    // Reuse the temporary index array only when no first-bin stash
++    // can be live. Entries 0 and 1 are reserved for the repair marker.
++    constexpr uint32_t edge_size=2046;
++    const auto sign_mask=hot<0x800 ? ~0u : 0x80000000u;
++    const auto upper=repair_boundary(hot+1)-1u;
++    const bool regular=(hot>0x040 && hot<0x7c0)||(hot>0x840 && hot<0xfbf);
++    bool refine=false;
++    if (regular && track && min(n1,n2)<8 && candidate==hot && problem.seq_len>=32768) {
++      vec_t probe;
++      probe.load(problem.in,problem.seq_len/8+tx%64);
++      uint32_t near=0,repeats=0;
++#pragma unroll
++      for (uint32_t j=0;j<4;++j) {
++        const auto test=__float_as_uint(probe[j]);
++        const auto delta=upper-(test^sign_mask);
++        near+=__popcll(__ballot(delta<edge_size));
++        const auto ref=__shfl(delta,1,64);
++        repeats+=__popcll(__ballot(delta<edge_size && delta==ref));
++      }
++      refine=repeats<80 && uint64_t(near)*problem.seq_len>=128u*problem.topk;
++    }
++    if (refine) {
++      uint32_t higher=0;
++      const auto low=repair_boundary(hot);
++      problem.out[tx]=problem.out[tx+kBlockSize]=0;
++      __syncthreads();
++      for_each_input(problem.in,problem.seq_len,[&](float val,uint32_t idx) {
++        if (idx<left_skip) return;
++        const uint32_t delta=upper-(__float_as_uint(val)^sign_mask);
++        if (delta<=upper-low) {
++          ++hits;
++          if (delta<edge_size) atomicAdd(problem.out+2+delta,1);
++        } else {
++          const auto bin=extract_coarse_bin<kHistBits,true>(val);
++          higher+=bin>hot;
++          atomicAdd(&smem->histogram[bin],1u);
++        }
++      });
++      const auto total=warp::reduce_sum(hits);
++      if (tx%kWarpSize==0 && total) atomicAdd(&smem->histogram[hot],total);
++      if (higher) atomicAdd(&smem->count_gt,higher);
++    } else if (min(n1,n2) >= 8) {
+       uint32_t hits2 = 0;
+       const auto lower_bin = min(hot,other);
+       const auto lower = __shfl(value,primary==lower_bin ? 8 : second_lane,64);
+@@ -1411,16 +1453,40 @@
+       });
+     }
+     __syncthreads();
+-    // Only the single-hot, unrefined loop has measured this count.
+-    const bool direct=track && equal && !sparse_winners &&
++    // The two single-hot paths have exact counts above the hot bin.
++    const bool direct=(refine || (track && equal && !sparse_winners)) &&
+                       smem->histogram[hot]>kMaxNumTie && smem->count_gt<problem.topk;
+     if (direct && tx==0) {
+-      smem->threshold_bin=hot;
+-      smem->count_above=smem->count_gt;
++      if (!refine) {
++        smem->threshold_bin=hot;
++        smem->count_above=smem->count_gt;
++      }
+       problem.out[0]=-2;
+       problem.out[1]=(hot<<12)|(problem.topk-smem->count_gt);
+     }
+     if (direct || find_threshold<kExactLowIdx>(problem.topk, problem.seq_len - left_skip, smem, problem.out)) {
++      if (refine) {
++        // The first two edge counters are still needed. Delay metadata
++        // publication until after block_rank's barriers.
++        if (direct || smem->threshold_bin==hot) {
++          const auto i=tx*2;
++          const uint32_t first=i<edge_size ? problem.out[2+i] : 0;
++          const uint32_t next=i+1<edge_size ? problem.out[3+i] : 0;
++          const auto rank=block_rank(first+next,smem->warp_sum);
++          const uint32_t q=problem.topk-(direct ? smem->count_gt : smem->count_above);
++          if (rank.total>=q) {
++            if (rank.before<q && rank.before+first+next>=q) {
++              const bool second=rank.before+first<q;
++              problem.out[1]=static_cast<int32_t>(0x80000000u|(hot<<12)|(q-rank.before-(second?first:0)));
++              problem.out[2]=static_cast<int32_t>(upper-i-uint32_t(second));
++              problem.out[3]=0;
++            }
++            return;
++          }
++        }
++        if (tx==0) problem.out[2]=problem.out[3]=0;
++        return;
++      }
+       // find_threshold already proved that the marked bucket exceeds K.
+       // Check every item before emitting an arithmetic progression in repair.
+       if (min(n1,n2)>=8 && smem->threshold_bin==upper_bin && smem->count_above==0) {

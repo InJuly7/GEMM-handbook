@@ -1,0 +1,13 @@
+--- a/b32.cu
++++ b/b32.cu
+@@ -1029,7 +1029,9 @@
+         if (idx < left_skip) return;
+       }
+       if (bin >= threshold_bin + uint32_t(!take_all)) {
+-        problem.emit(0, idx);
++        constexpr unsigned shift = kLocalVecs==2 ? 3 : 4;
++        atomicOr(reinterpret_cast<uint32_t*>(problem.out)+(idx>>shift),
++                 1u << (idx & ((1u<<shift)-1)));
+       } else if (bin == threshold_bin) {
+         const auto count_eq = atomicAdd(&smem->count_eq, 1);
+         if (count_eq < kMaxNumTie) [[likely]]

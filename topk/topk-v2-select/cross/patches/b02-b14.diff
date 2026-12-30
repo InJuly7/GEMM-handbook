@@ -1,0 +1,24 @@
+--- a/b02.cu
++++ b/b02.cu
+@@ -1167,6 +1167,9 @@
+       });
+       if (hits) atomicAdd(&smem->histogram[hot], hits);
+     } else if (track) {
++      const uint32_t full_count = problem.seq_len / kVecSize;
++      hits = ((full_count + kBlockSize - tx - 1) / kBlockSize) * kVecSize
++             + (tx < problem.seq_len % kVecSize) - (tx == 0 ? left_skip : 0);
+       const auto visit = [&](float val, uint32_t idx) {
+         if (idx < left_skip) return;
+         if (__float_as_uint(val) != __float_as_uint(sample)) {
+@@ -1177,9 +1180,8 @@
+           // A different value in the same coarse bin can outrank the
+           // sample. A hole in the initial K also prevents a direct write.
+           exclude |= bin==hot || idx-left_skip<problem.topk;
+-          if (bin == hot) ++hits;
+-          else stash(bin,idx);
+-        } else ++hits;
++          if (bin != hot) { --hits; stash(bin,idx); }
++        }
+       };
+       const auto full = problem.seq_len / kVecSize;
+       const auto tail = full * kVecSize;

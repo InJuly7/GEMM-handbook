@@ -1,0 +1,66 @@
+--- a/s60.cu
++++ b/s60.cu
+@@ -858,11 +858,8 @@
+     __syncthreads();
+     PDLWaitPrimary<kUsePDL>();
+ 
+-    // A vector `vi` is fully in bounds iff vi < num_full; only full vectors are
+-    // vector-loaded (16B aligned, never straddling seq_len). The <kVecSize tail is
+-    // a scalar remainder on the LAST lanes (which own the fewest full vectors, so
+-    // it overlaps the busy lanes' extra vector). The full path has no per-element
+-    // bounds check, keeping register pressure low enough to hold all vectors.
++    // Only full vectors use the wide load. One owner reads the final
++    // partial vector by scalar loads and pads unused lanes in registers.
+     const uint32_t num_full = problem.seq_len / kVecSize;
+     const uint32_t tail_start = num_full * kVecSize;
+     const uint32_t tail = problem.seq_len - tail_start;
+@@ -874,14 +871,21 @@
+ #pragma unroll
+     for (uint32_t i = 0; i < kLocalVecs; ++i) {
+       const auto vi = tx + kBlockSize * i;
+-      if (vi >= num_full) break;
+-      local_vecs[i].load(problem.in, vi);
++      if (vi < num_full) local_vecs[i].load(problem.in, vi);
++      else {
++        local_vecs[i].fill(0.0f);
++        if (vi == num_full) {
++#pragma unroll
++          for (uint32_t j = 0; j < kVecSize; ++j)
++            if (j < tail) local_vecs[i][j] = problem.in[tail_start + j];
++        }
++      }
+     }
+     const auto histogram = [&]<bool enabled>() {
+       uint32_t hits = 0;
+       const auto count_bin = [&](float val, uint32_t idx) {
+         if constexpr (kExactLowIdx) {
+-          if (idx < left_skip) return;
++          if (idx < left_skip || idx >= problem.seq_len) return;
+         }
+         const auto bin = extract_coarse_bin<kHistBits, true>(val);
+         if (enabled && bin == hot) ++hits;
+@@ -890,14 +894,10 @@
+   #pragma unroll
+       for (uint32_t i = 0; i < kLocalVecs; ++i) {
+         const auto vi = tx + kBlockSize * i;
+-        if (vi >= num_full) break;
++        if (vi * kVecSize >= problem.seq_len) break;
+   #pragma unroll
+         for (uint32_t j = 0; j < kVecSize; ++j)
+           count_bin(local_vecs[i][j], vi * kVecSize + j);
+-      }
+-      if (tx >= kBlockSize - tail) {
+-        const uint32_t idx = tail_start + tx - (kBlockSize - tail);
+-        count_bin(problem.in[idx], idx);
+       }
+       if constexpr (enabled) {
+         const auto total = warp::reduce_sum(hits);
+@@ -927,7 +927,7 @@
+       for (uint32_t j = 0; j < kVecSize; ++j) {
+         const auto idx = vi * kVecSize + j;
+         if (idx < left_skip || idx >= problem.seq_len) continue;
+-        const auto v = vi < num_full ? local_vecs[i][j] : problem.in[idx];
++        const auto v = local_vecs[i][j];
+         const auto bin = extract_coarse_bin<kHistBits, true>(v);
+         if (!complete && bin == threshold) {
+           const auto slot = atomicAdd(&smem->count_eq, 1);

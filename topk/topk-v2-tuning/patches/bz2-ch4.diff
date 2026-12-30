@@ -1,0 +1,25 @@
+--- bz2
++++ ch4
+@@ -692,14 +692,19 @@
+         }
+       }
+     }
++    const uint32_t frequent=upper-radix_key(cache[0][0]);
++    uint32_t same=0;
+ #pragma unroll
+     for (uint32_t s=0;s<stripes;++s) {
+ #pragma unroll
+       for (uint32_t j=0;j<4;++j) {
+         const uint32_t d=upper-radix_key(cache[s][j]);
+-        if (d<4096) atomicAdd(smem.packed+(d>>1),1u<<((d&1u)*16));
+-      }
+-    }
++        same+=d==frequent;
++        if (d<4096 && d!=frequent) atomicAdd(smem.packed+(d>>1),1u<<((d&1u)*16));
++      }
++    }
++    if (frequent<4096 && same)
++      atomicAdd(smem.packed+(frequent>>1),same<<((frequent&1u)*16));
+     __syncthreads();
+     const auto a=smem.packed[2*tx], b=smem.packed[2*tx+1];
+     // Four half-counts combined cannot reach 65536.

@@ -1,0 +1,19 @@
+--- bq4
++++ bt0
+@@ -1307,12 +1307,10 @@
+     const auto secondary = __shfl(key,second_lane,64);
+     const auto n1 = __popcll(votes);
+     const auto n2 = __popcll(__ballot(key == secondary && secondary != primary));
+-    // If the first sample is isolated, use the adjacent matching pair
+-    // in the same bucket. Every accepted interval is still verified.
+-    const auto second=__shfl(__float_as_uint(value),9,64);
+-    const auto third=__shfl(__float_as_uint(value),10,64);
+-    const bool pair_ok=second==third && __shfl(key,9,64)==primary;
+-    const auto anchor = n1 >= n2 ? (pair_ok ? 9 : 8) : second_lane;
++    const auto second=__shfl(__float_as_uint(value),10,64);
++    const auto third=__shfl(__float_as_uint(value),11,64);
++    const auto chosen=(second==third && __shfl(key,10,64)==primary) ? 10 : 8;
++    const auto anchor = n1 >= n2 ? chosen : second_lane;
+     const auto other = n1 >= n2 ? secondary : primary;
+     const auto hot = n1 >= n2 ? primary : secondary;
+     const bool track = max(n1,n2) >= 16;

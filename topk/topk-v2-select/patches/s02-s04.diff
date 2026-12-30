@@ -1,0 +1,12 @@
+--- a/s02.cu
++++ b/s02.cu
+@@ -973,7 +973,8 @@
+       if (bin == hot) ++hits;
+       else atomicAdd(&smem->histogram[bin], 1);
+     });
+-    if (hits) atomicAdd(&smem->histogram[hot], hits);
++    const auto total = warp::reduce_sum(hits);
++    if (tx % kWarpSize == 0) atomicAdd(&smem->histogram[hot], total);
+     __syncthreads();
+ 
+     // Phase 2: Find the threshold bin

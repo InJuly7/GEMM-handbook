@@ -1,0 +1,115 @@
+--- bi2
++++ bm1
+@@ -927,6 +927,52 @@
+ 
+ SGL_DEVICE void repair_exact(const float* in, int32_t* out, uint32_t length, int32_t offset, RepairSmem& smem) {
+   const uint32_t skip = out[3];
++  if (uint32_t(out[1])&0x20000000u) {
++    constexpr uint32_t threads=TopKConfig::kBlockSize;
++    const uint32_t tx=threadIdx.x;
++    const uint32_t tail=skip;
++    const uint32_t key=out[2], quota=uint32_t(out[1])&4095u;
++    const auto cutoff=__uint_as_float(key^(key>>31 ? 0x80000000u : ~0u));
++    uint32_t item=tx<tail ? uint32_t(out[4+tx]) : ~0u;
++    unsigned eq=0,gt=0;
++#pragma unroll
++    for (unsigned j=0;j<4;++j) {
++      const float v=in[tx*4+j];
++      eq|=unsigned(v==cutoff)<<j;
++      gt|=unsigned(v>cutoff)<<j;
++    }
++    // The block rank barriers ensure every thread has read the metadata
++    // and the unsorted tail before the prefix overwrites these output slots.
++    const auto rank=block_rank(__popc(eq)+(__popc(gt)<<16),smem.sums);
++    uint32_t before=rank.before&65535u;
++    uint32_t pos=(rank.before>>16)+min(before,quota);
++#pragma unroll
++    for (unsigned j=0;j<4;++j) {
++      const bool tie=(eq>>j)&1;
++      if (((gt>>j)&1) || (tie && before<quota))
++        out[pos++]=offset+static_cast<int32_t>(tx*4+j);
++      before+=tie;
++    }
++    // Bitonic sort, padded with UINT_MAX. Prefix and tail outputs are disjoint.
++#pragma unroll 1
++    for (uint32_t size=2;size<=threads && size/2<tail;size*=2) {
++#pragma unroll 1
++      for (uint32_t distance=size/2;distance;distance/=2) {
++        uint32_t other;
++        if (distance<64) other=__shfl_xor(item,distance,64);
++        else {
++          __syncthreads();
++          smem.packed[tx]=item;
++          __syncthreads();
++          other=smem.packed[tx^distance];
++        }
++        const bool lower=((tx&size)==0)==((tx&distance)==0);
++        item=lower ? min(item,other) : max(item,other);
++      }
++    }
++    if (tx<tail) out[TopKConfig::kMaxTopK-tail+tx]=offset+static_cast<int32_t>(item);
++    return;
++  }
+   if (skip && length - skip < 2*TopKConfig::kMaxTopK) {
+     if (skip==length) {
+       const uint32_t begin=out[2];
+@@ -965,7 +1011,7 @@
+     alignas(128) uint32_t count_gt;
+     uint32_t threshold_bin;
+     uint32_t repair_hint;
+-    uint32_t different, better;
++    uint32_t different, better, tail_gt;
+     uint32_t warp_sum[kNumWarps];
+     // The coarse histogram is dead once find_threshold() has published
+     // threshold_bin, and the tie machinery only comes alive after that: the
+@@ -1236,7 +1282,7 @@
+     if (tx == 0) {
+       smem->count_eq = 0;
+       smem->count_gt = 0;
+-      smem->different = smem->better = 0;
++      smem->tail_gt = smem->different = smem->better = 0;
+     }
+     __syncthreads();
+     PDLWaitPrimary<kUsePDL>();
+@@ -1274,6 +1320,7 @@
+     const auto upper_bin = max(hot,other);
+     const auto target = __shfl(value,primary == upper_bin ? 8 : second_lane,64);
+     bool exclude=false;
++    const bool list_ok=candidate==hot && problem.seq_len-left_skip>=262144;
+     uint32_t first_upper=problem.seq_len, end_upper=left_skip;
+     if (min(n1,n2) >= 8) {
+       uint32_t hits2 = 0;
+@@ -1334,6 +1381,10 @@
+           // if every lower or unordered mismatch is at least K positions back.
+           if (idx<mid) lo=max(lo,idx+1+(val>=sample ? 0u : problem.topk));
+           else hi = min(hi, idx);
++          if (list_ok && idx-left_skip>=4096 && val>sample) {
++            const auto slot=atomicAdd(&smem->tail_gt,1u);
++            if (slot<1024) problem.out[4+slot]=idx-left_skip;
++          }
+           const auto bin = __float_as_uint(val) == __float_as_uint(problem.in[left_skip])
+                          ? candidate : extract_coarse_bin<kHistBits, kExactLowIdx>(val);
+           // A different value in the same coarse bin can outrank the
+@@ -1498,6 +1549,13 @@
+           if (above<problem.topk && above+copies>=problem.topk) {
+             problem.out[1]=static_cast<int32_t>(0x80000000u|(hot<<12)|(problem.topk-above));
+             problem.out[2]=static_cast<int32_t>(extract_exact_bin<true>(sample));
++            // At most K exceptions globally implies at least K sample
++            // copies in the first 2*K positions. The tie quota fits there.
++            const uint32_t distinct=problem.seq_len-left_skip-copies;
++            if (list_ok && distinct<=problem.topk && smem->tail_gt<=1024) {
++              problem.out[1]|=0x20000000u;
++              problem.out[3]=smem->tail_gt;
++            }
+           }
+         }
+       }
+@@ -1733,6 +1791,8 @@
+   if constexpr (kExactLowIdx) {
+     __syncthreads();
+     if (selected[0] == -2) {
++      if ((uint32_t(selected[1])&0x20000000u) && threadIdx.x<uint32_t(selected[3]))
++        out[4+threadIdx.x]=selected[4+threadIdx.x];
+       if (threadIdx.x == 0) {
+         out[0] = -2;
+         out[1] = selected[1];

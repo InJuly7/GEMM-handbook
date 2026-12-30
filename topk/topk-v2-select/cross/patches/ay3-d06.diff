@@ -1,0 +1,95 @@
+--- a/ay3.cu
++++ b/ay3.cu
+@@ -1,6 +1,6 @@
+-// hipcc -O3 -std=c++20 --offload-arch=gfx938 ay3.cu -o test && ./test C
++// hipcc -O3 -std=c++20 --offload-arch=gfx938 d06.cu -o test && ./test C
+ // DTK 26.04.1. SGLang 236bc3a6ced0abc3bb79f025cdd46e0946796759 vs 9a0f4fa266. Apache-2.0.
+-// ay3 | ay2 require estimated coverage
++// d06 | d04: sample 64 evenly distributed locations in short rows
+ // Upstream credits: vLLM persistent_topk.cuh and FlashInfer topk.cuh.
+ #include <hip/hip_runtime.h>
+ #include <hip/hip_fp16.h>
+@@ -1107,7 +1107,7 @@
+   using Smem = typename TopKRadixBase<12>::Smem;
+ 
+   template <bool kUsePDL, bool kExactLowIdx, bool aggregate>
+-  SGL_DEVICE static void forward(const TopKProblem problem, void* _smem, uint32_t left_skip = 0) {
++  SGL_DEVICE static void forward(const TopKProblem problem, void* _smem, uint32_t left_skip, uint32_t hot) {
+     const auto tx = threadIdx.x;
+     const auto smem = static_cast<Smem*>(_smem);
+ 
+@@ -1136,8 +1136,6 @@
+     const uint32_t tail = problem.seq_len - tail_start;
+ 
+     // Phase 1: load full vectors + build histogram
+-    const auto pivot = problem.in[left_skip + (problem.seq_len - left_skip) / 2];
+-    const auto hot = extract_coarse_bin<kHistBits, true>(pivot);
+     uint32_t hits = 0;
+     const auto count_bin = [&](uint32_t bin, uint32_t idx) {
+       if constexpr (kExactLowIdx) {
+@@ -1186,28 +1184,37 @@
+     if (tx==0) smem->count_gt = smem->count_above;
+     const auto collect = [&](float val, uint32_t idx, uint32_t bin) {
+       if constexpr (kExactLowIdx) {
+-        if (idx < left_skip) return;
++        if (idx < left_skip) return 0u;
+       }
+       if (bin >= threshold_bin + uint32_t(!take_all)) {
+-        problem.emit(0, idx);
++        return 1u;
+       } else if (bin == threshold_bin) {
+         const auto count_eq = atomicAdd(&smem->count_eq, 1);
+         if (count_eq < kMaxNumTie) [[likely]]
+           smem->tie.values[count_eq] = {val, idx};
+       }
++      return 0u;
++    };
++    // Every aligned vector lives entirely in one 8- or 16-bit output word.
++    constexpr unsigned shift=kLocalVecs==2 ? 3 : 4;
++    const auto merge=[&](uint32_t base, uint32_t bits) {
++      if (bits) atomicOr(reinterpret_cast<uint32_t*>(problem.out)+(base>>shift),
++                         bits << (base & ((1u<<shift)-1)));
+     };
+ #pragma unroll
+     for (uint32_t i = 0; i < kLocalVecs; ++i) {
+       const auto vi = tx + kBlockSize * i;
+       const auto base = vi * kVecSize;
+       if (vi >= num_full) break;
++      uint32_t bits=0;
+ #pragma unroll
+       for (uint32_t j = 0; j < kVecSize; ++j)
+-        collect(local_vecs[i][j], base + j,saved[i][j]);
++        bits |= collect(local_vecs[i][j], base + j,saved[i][j])<<j;
++      merge(base,bits);
+     }
+     if (tx >= kBlockSize - tail) {
+       const uint32_t idx = tail_start + tx - (kBlockSize - tail);
+-      collect(problem.in[idx],idx,extract_coarse_bin<kHistBits,true>(problem.in[idx]));
++      merge(idx,collect(problem.in[idx],idx,extract_coarse_bin<kHistBits,true>(problem.in[idx])));
+     }
+ 
+     if (take_all) return;
+@@ -1652,16 +1659,16 @@
+   };
+   __shared__ impl::MaxSmem<Register2::Smem, Register4::Smem, Streaming::Smem> smem;
+   if (problem.seq_len <= Register4::kMaxSeqLen) {
+-    const auto center = rem + seq_len/2;
+-    const auto common = impl::extract_coarse_bin<12,true>(problem.in[center]);
+-    const auto probe = impl::extract_coarse_bin<12,true>(problem.in[rem + (threadIdx.x%64)]);
++    const auto pos = rem + ((threadIdx.x%64)*seq_len >> 6);
++    const auto probe = impl::extract_coarse_bin<12,true>(problem.in[pos]);
++    const auto common = __shfl(probe,32,64);
+     const bool aggregate = __popcll(__ballot(common == probe)) >= 16;
+     if (problem.seq_len <= Register2::kMaxSeqLen) {
+-      if (aggregate) Register2::forward<kPDL,kExactLowIdx,true>(problem,&smem,rem);
+-      else Register2::forward<kPDL,kExactLowIdx,false>(problem,&smem,rem);
++      if (aggregate) Register2::forward<kPDL,kExactLowIdx,true>(problem,&smem,rem,common);
++      else Register2::forward<kPDL,kExactLowIdx,false>(problem,&smem,rem,common);
+     } else {
+-      if (aggregate) Register4::forward<kPDL,kExactLowIdx,true>(problem,&smem,rem);
+-      else Register4::forward<kPDL,kExactLowIdx,false>(problem,&smem,rem);
++      if (aggregate) Register4::forward<kPDL,kExactLowIdx,true>(problem,&smem,rem,common);
++      else Register4::forward<kPDL,kExactLowIdx,false>(problem,&smem,rem,common);
+     }
+   } else {
+     Streaming::forward<kPDL, kExactLowIdx>(problem, &smem, rem);
