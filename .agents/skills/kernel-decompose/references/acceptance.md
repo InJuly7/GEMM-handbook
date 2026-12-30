@@ -1,6 +1,6 @@
 # 从工业实现到逐版实验
 
-从 GEMM-handbook 根目录执行命令. 参考 [MQA 的 v1-v12](https://github.com/InJuly7/mqa-logits-sparse-demo) 的单文件形式和分输入统计. 该例使用 HIP, 按目标栈选编译器和计时 API.
+从 kernel-handbook 根目录执行命令. 参考 [MQA 的 v1-v12](https://github.com/InJuly7/mqa-logits-sparse-demo) 的单文件形式和分输入统计. 该例使用 HIP, 按目标栈选编译器和计时 API.
 
 ## 覆盖验收
 
