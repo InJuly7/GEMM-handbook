@@ -1,6 +1,6 @@
 # 采集, 分析与收益排序
 
-从 kernel-handbook 根目录运行. 查看 `third-party/kda/skills/kernel-profiling/SKILL.md` 计时和 NCU 章节, 遇到采集或命名差异查同目录 `reference/ncu.md` 与 `reference/metric-names.md`. 可用本地中文版本. 仅限 NVIDIA. HIP 结果不能当作 NCU 数据.
+从 GEMM-handbook 根目录运行. 查看 `third-party/kda/skills/kernel-profiling/SKILL.md` 计时和 NCU 章节, 遇到采集或命名差异查同目录 `reference/ncu.md` 与 `reference/metric-names.md`. 可用本地中文版本. 仅限 NVIDIA. HIP 结果不能当作 NCU 数据.
 
 ## 采集
 

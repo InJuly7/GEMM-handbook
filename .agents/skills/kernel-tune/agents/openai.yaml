@@ -1,4 +1,0 @@
-interface:
-  display_name: "GPU Kernel 调优"
-  short_description: "从真实算子出发，定位瓶颈、迭代实现并验证加速和回退风险"
-  default_prompt: "用 $kernel-tune 调优当前算子，复现实际负载，实测候选并给出收益、风险和可复现证据。"
