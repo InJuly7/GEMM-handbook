@@ -1,48 +1,24 @@
-# GEMM Handbook
+# Kernel Handbook
 
-两条实验线都在 H20-3e 上运行，固定 M × N × K = 4096 × 8192 × 8192。
+按算子查找可运行的实现、优化对照和复测方法。
 
-| 实验线 | 从这里开始 |
-|---|---|
-| Humming W4A8 融合反量化 GEMM | [28 版整核还原与性能主线](W4A8/README.md) · [逐版报告](W4A8/reports/route.md) |
-| FP16 稠密 GEMM | [测试结论](FP16/README.md) · [LeetCUDA 16 版主线](FP16/reports/leet.md) · [Humming 9 版主线](FP16/reports/humming.md) |
-
-## W4A8 融合反量化 GEMM
-
-[从 warp MMA 起步](W4A8/steps/s00_mma.cu)，逐步恢复到 [Humming 原版配置](W4A8/steps/s20_lop.cu)，完整 GEMM 从 10.495 ms 降到 2.071 ms。[反向验证与策略覆盖](W4A8/coverage.md) 单列。
-
-## FP16 稠密 GEMM
-
-[LeetCUDA](FP16/leet/README.md) 从 33 个还原版本精简到 **16 个主线文件**，双槽流水和 A 首片预取实测 6.0139 ms。[Humming](FP16/humming/README.md) 从 MMA 到 Stream-K 共 **9 个主线文件**。两条主线均按 ±0.5% 筛选，区间内保留项需有协同或依赖证据。[原版还原和对照](FP16/README.md) 单独存放。
-
-```bash
-PROFILE=0 bash FP16/tools/run.sh leet FP16/leet/mainline/p06_mma.cu
-```
-
-### 历史实现与配置实验
-
-下表保留原来的 [18 份报告](docs/reports.md)。部分旧版本合并了多个变化，单项收益以新版配对实验为准。
-
-| 阅读顺序 | 源码 | 文档 |
+| 算子 | 阅读入口 | 实验内容 |
 |---|---|---|
-| 1. LeetCUDA，从合并读取到 MMA 和异步流水 | [SM80](SM80/) | [五个优化点](docs/SM80/leetcuda.md) · [逐步拆解](docs/SM80/README.md) · [实测](docs/SM80/results.md) |
-| 2. Humming，从 MMA 到 WGMMA 和 Stream-K | [SM90/standalone](SM90/standalone/) | [独立 CUDA 主线与对照](docs/SM90/standalone.md) |
-| 3. 对照 Humming 框架的实际配置 | [SM90](SM90/) | [配置实验](docs/SM90/README.md) · [KDA 分析](docs/SM90/shape.md) |
+| [GEMM](gemm/README.md) | [FP16](gemm/fp16/README.md) · [W4A8](gemm/w4a8/README.md) · [MXFP4](gemm/mxfp4/README.md) | 稠密计算、融合反量化与解码 |
+| [MQA Logits](mqa-logits/README.md) | [独立示例](mqa-logits/demos/native.cpp) · [性能报告](mqa-logits/reports/native.md) | FP8 分页打分 |
+| [TopK](topk/README.md) | [76 版拆解](topk/topk-v2/reports/route.md) · [选择优化](topk/topk-v2-select/README.md) · [联合调优](topk/topk-v2-tuning/README.md) | Top2048 选择、修复与回归 |
+| [FlashAttention](flash-attention/README.md) | 待补充 | 预留 |
+| [MoE](moe/README.md) | 待补充 | 预留 |
 
-### 运行旧版 FP16 实验
+## 实验工具
 
-在项目根目录执行。第一条列出实现，第二条使用 CUDA Toolkit 和 cuBLAS 编译并测试单个 kernel。
+- [kernel-decompose](.agents/skills/kernel-decompose/SKILL.md) 拆解实现，核对单项收益和整体验收。
+- [kernel-report](.agents/skills/kernel-report/SKILL.md) 分析性能计数，生成独立报告与优化路线。
+- [kernel-tune](.agents/skills/kernel-tune/SKILL.md) 根据硬件计数定位瓶颈，迭代实现，用配对计时验证收益与回退。
+- [third-party](third-party/README.md) 记录外部依赖、上游优化补丁和对照测试的组织方式。
 
-```bash
-bash tools/SM80/series.sh list
-bash tools/SM80/test.sh test cp_async
-```
+`codex-output/` 是本地实验归档，Git 忽略该目录。运行命令和所需硬件见各章。旧版 SM80、SM90 的入口见 [GEMM 历史实验](gemm/README.md#历史实现与配置实验)。
 
-[tools](tools/) 按架构收纳构建、计时、采集和校验脚本。运行 `SM90/standalone/` 中的单个文件只需 CUDA 12.8、cuBLAS 和支持该配置的 Hopper GPU。
+## 复现实验
 
-## 可选依赖
-
-- 运行新版 FP16 Humming 程序或复现框架实验时，在项目根目录执行 `git submodule update --init third-party/humming`，取回固定版本的源码。
-- 分析 NCU 报告需要 [KDA](https://github.com/NVlabs/kda)，校验优化策略需要 [kernel-opt-handbook](https://github.com/InJuly7/kernel-opt-handbook)。[third-party](third-party/) 中的两个相对链接分别指向项目根目录外的 `../kda` 和 `../kernel-opt-handbook`。
-
-文档中的 `codex-output/` 链接指向本地实验记录。Git 忽略该目录，复测方法见各章。
+仓库提供源码、补丁、驱动、分析脚本和报告。原始计时、设备日志、汇编归档与 profiler 导出只在本地保存。报告中标注“本地”的材料需要按章节说明重新采集或恢复同一批次归档，先核对源码与输入哈希，再运行离线分析。
