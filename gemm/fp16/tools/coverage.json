@@ -1,0 +1,1422 @@
+{
+  "leet": {
+    "p00_thread4": {
+      "file": "thread_tile_4x8.cu",
+      "capture": "01_thread4",
+      "parent": "-",
+      "strategy": "baseline",
+      "point": "thread-base",
+      "source": "hgemm_mma_stage_swizzle.cu:190",
+      "signals": [
+        "指令",
+        "occupancy"
+      ],
+      "mechanism": "每线程保留四行累加值，测定相同 warp 列映射的起点",
+      "group": "mainline",
+      "origin": "l00_thread4"
+    },
+    "p01_thread8": {
+      "file": "thread_tile_8x8.cu",
+      "capture": "02_thread8",
+      "parent": "p00_thread4",
+      "strategy": "thread-tiling",
+      "point": "thread-m",
+      "source": "hgemm_mma_stage_swizzle.cu:188",
+      "signals": [
+        "ldg",
+        "reg"
+      ],
+      "mechanism": "一次读取的 B 服务更多输出行，检查全局读取下降能否补偿寄存器压力",
+      "group": "mainline",
+      "origin": "l01_thread8"
+    },
+    "p02_stage_a": {
+      "file": "stage_a.cu",
+      "capture": "03_stage_a",
+      "parent": "p01_thread8",
+      "strategy": "shared-memory-staging",
+      "point": "stage-a",
+      "source": "hgemm_mma_stage_swizzle.cu:193",
+      "signals": [
+        "ldg",
+        "shared"
+      ],
+      "mechanism": "将重复的 A 读取换成共享访问，写完才能消费，所有读者结束后才能覆盖",
+      "group": "mainline",
+      "origin": "l03_stage_a"
+    },
+    "p03_stage_b": {
+      "file": "stage_b.cu",
+      "capture": "04_stage_b",
+      "parent": "p02_stage_a",
+      "strategy": "shared-memory-staging",
+      "point": "stage-b",
+      "source": "hgemm_mma_stage_swizzle.cu:194",
+      "signals": [
+        "ldg",
+        "shared"
+      ],
+      "mechanism": "B 的共享分块应减少重复全局加载，观察额外共享冲突",
+      "group": "mainline",
+      "origin": "l04_stage_b"
+    },
+    "p04_vector_a": {
+      "file": "vector_a.cu",
+      "capture": "05_vector_a",
+      "parent": "p03_stage_b",
+      "strategy": "vectorized-load-store",
+      "point": "vector-a",
+      "source": "hgemm_mma_stage_swizzle.cu:241",
+      "signals": [
+        "ldg",
+        "stshared"
+      ],
+      "mechanism": "A 的载入与暂存按相同 16 字节向量搬运，减少标量拷贝",
+      "group": "mainline",
+      "origin": "l05_vector_a"
+    },
+    "p05_vector_b": {
+      "file": "vector_b.cu",
+      "capture": "06_vector_b",
+      "parent": "p04_vector_a",
+      "strategy": "vectorized-load-store",
+      "point": "vector-b",
+      "source": "hgemm_mma_stage_swizzle.cu:254",
+      "signals": [
+        "ldg",
+        "stshared"
+      ],
+      "mechanism": "B 向量搬运减少标量指令，比较读扇区及写共享开销",
+      "group": "mainline",
+      "origin": "l06_vector_b"
+    },
+    "p06_mma": {
+      "file": "mma.cu",
+      "capture": "07_mma",
+      "parent": "p05_vector_b",
+      "strategy": "tensor-core-dispatch",
+      "point": "mma",
+      "source": "hgemm_mma_stage_swizzle.cu:391",
+      "signals": [
+        "hm",
+        "指令"
+      ],
+      "mechanism": "MMA 要求指定的 lane 片段，沿用 SIMT 标量寄存器会混淆行列，检查 HMMA 发射",
+      "group": "mainline",
+      "origin": "l07_mma"
+    },
+    "p07_ld_a": {
+      "file": "ldmatrix_a.cu",
+      "capture": "08_ld_a",
+      "parent": "p06_mma",
+      "strategy": "matrix-fragment-load",
+      "point": "ld-a",
+      "source": "hgemm_mma_stage_swizzle.cu:289",
+      "signals": [
+        "shared",
+        "short"
+      ],
+      "mechanism": "A 用矩阵片段加载，减少通用共享读，保留 B 手动拼装",
+      "group": "mainline",
+      "origin": "l08_ld_a"
+    },
+    "p08_pad_b": {
+      "file": "pad_b.cu",
+      "capture": "09_pad_b",
+      "parent": "p07_ld_a",
+      "strategy": "smem-padding",
+      "point": "pad-b",
+      "source": "hgemm_mma_stage_swizzle.cu:196",
+      "signals": [
+        "conflict",
+        "wconf"
+      ],
+      "mechanism": "B 行距增加八个 half 使相邻行的 bank 起点错开",
+      "group": "mainline",
+      "origin": "l10_pad_b"
+    },
+    "p09_ld_b": {
+      "file": "10_ld_b.cu",
+      "parent": "p08_pad_b",
+      "strategy": "matrix-fragment-load",
+      "point": "ld-b",
+      "source": "hgemm_mma_stage_swizzle.cu:304",
+      "signals": [
+        "shared",
+        "short"
+      ],
+      "mechanism": "B 需转置读取，比较指令节省和共享读冲突",
+      "group": "intermediate",
+      "origin": "l09_ld_b"
+    },
+    "p10_xor_a": {
+      "file": "11_xor_a.cu",
+      "parent": "p09_ld_b",
+      "strategy": "smem-swizzle",
+      "point": "xor-a",
+      "source": "hgemm_mma_stage_swizzle.cu:239",
+      "signals": [
+        "conflict",
+        "wconf"
+      ],
+      "mechanism": "读写两端同一 XOR 才能还原 A，检查 bank 冲突",
+      "group": "intermediate",
+      "origin": "l11_xor_a"
+    },
+    "p11_async_b": {
+      "file": "12_async_b.cu",
+      "parent": "p10_xor_a",
+      "strategy": "async-copy",
+      "point": "async-b",
+      "source": "hgemm_mma_stage_swizzle.cu:254",
+      "signals": [
+        "ca",
+        "ldg"
+      ],
+      "mechanism": "A 保持同步搬运。B 异步写共享内存，先提交并等待完成再进行 CTA 同步，避免跨线程读取未完成的数据",
+      "group": "intermediate",
+      "origin": "l13_async_b"
+    },
+    "p12_async_a": {
+      "file": "dual_async.cu",
+      "capture": "13_async_a",
+      "parent": "p11_async_b",
+      "strategy": "async-copy",
+      "point": "async-a",
+      "source": "hgemm_mma_stage_swizzle.cu:241",
+      "signals": [
+        "ca",
+        "ldg"
+      ],
+      "mechanism": "A 与 B 共用一个 K32 提交组，检查同步全局读取是否消失",
+      "group": "mainline",
+      "origin": "l12_async_a"
+    },
+    "p13_slots": {
+      "file": "14_slots.cu",
+      "parent": "p12_async_a",
+      "strategy": "smem-double-buffer",
+      "point": "slots2",
+      "source": "hgemm_mma_stage_swizzle.cu:193",
+      "signals": [
+        "smem",
+        "occupancy"
+      ],
+      "mechanism": "仅扩大环形缓存并轮转地址，不提前发下一块，单测资源代价",
+      "group": "intermediate",
+      "origin": "l17a_slots"
+    },
+    "p14_pingpong": {
+      "file": "15_pingpong.cu",
+      "parent": "p13_slots",
+      "strategy": "software-prefetch",
+      "point": "lookahead",
+      "source": "hgemm_mma_stage_swizzle.cu:327",
+      "signals": [
+        "long",
+        "barrier"
+      ],
+      "mechanism": "双槽不变，提前发起下一块加载，复用前仍须等待所有读者",
+      "group": "intermediate",
+      "origin": "l18_pingpong"
+    },
+    "p15_next_a": {
+      "file": "next_a.cu",
+      "capture": "16_next_a",
+      "parent": "p14_pingpong",
+      "strategy": "software-prefetch",
+      "point": "next-a",
+      "source": "hgemm_mma_stage_swizzle.cu:432",
+      "signals": [
+        "short",
+        "hm"
+      ],
+      "mechanism": "跨 K32 预取下一轮第一片 A，检查共享加载依赖",
+      "group": "mainline",
+      "origin": "l22_next_a"
+    },
+    "q01_lanes": {
+      "parent": "p05_vector_b",
+      "strategy": "coalesced-access",
+      "point": "lane-n",
+      "source": "hgemm_mma_stage_swizzle.cu:209",
+      "signals": [
+        "readsec",
+        "writesec"
+      ],
+      "mechanism": "同一组四个线程连续处理八列，B 的列归属与 C 必须一致，否则结果会错列",
+      "group": "controls",
+      "origin": "l02_lanes"
+    },
+    "q02_ld_b": {
+      "parent": "p07_ld_a",
+      "strategy": "matrix-fragment-load",
+      "point": "control-ld-b",
+      "source": "hgemm_mma_stage_swizzle.cu:304",
+      "signals": [
+        "shared",
+        "short"
+      ],
+      "mechanism": "B 需转置读取，比较指令节省和共享读冲突",
+      "group": "controls",
+      "origin": "l09_ld_b"
+    },
+    "q03_async_a": {
+      "parent": "p10_xor_a",
+      "strategy": "async-copy",
+      "point": "control-async-a",
+      "source": "hgemm_mma_stage_swizzle.cu:241",
+      "signals": [
+        "ca",
+        "ldg"
+      ],
+      "mechanism": "数据可见必须提交、等完成再同步，A 直接送入共享内存，B 保持同步搬运",
+      "group": "controls",
+      "origin": "l12_async_a"
+    },
+    "q04_stripe": {
+      "parent": "p12_async_a",
+      "strategy": "block-swizzle",
+      "point": "stripe",
+      "source": "hgemm_mma_stage_swizzle.cu:185",
+      "signals": [
+        "l2",
+        "read"
+      ],
+      "mechanism": "缩短同一条带 B 的复用距离，比较 L2 与 DRAM",
+      "group": "controls",
+      "origin": "l25_stripe"
+    },
+    "q05_no_ld_b": {
+      "parent": "p12_async_a",
+      "strategy": "matrix-fragment-load",
+      "point": "remove-ld-b",
+      "source": "hgemm_mma_stage_swizzle.cu:304",
+      "signals": [
+        "shared",
+        "short"
+      ],
+      "mechanism": "只移除 B 的转置矩阵加载，保留行距、XOR 和 A/B 异步搬运",
+      "group": "controls",
+      "origin": "l09_ld_b"
+    },
+    "q06_no_overlap": {
+      "parent": "p15_next_a",
+      "strategy": "software-prefetch",
+      "point": "remove-lookahead",
+      "source": "hgemm_mma_stage_swizzle.cu:327",
+      "signals": [
+        "long",
+        "barrier"
+      ],
+      "mechanism": "等待当前块搬完后读 A 首片再算，不再与下一轮搬运重叠",
+      "group": "controls",
+      "origin": "l18_pingpong"
+    },
+    "q07_slots3": {
+      "parent": "p15_next_a",
+      "strategy": "multistage-pipeline",
+      "point": "slots3",
+      "source": "hgemm_mma_stage_swizzle.cu:230",
+      "signals": [
+        "smem",
+        "occupancy"
+      ],
+      "mechanism": "三级序言多准备一块，保留严格等待，观察资源和填充开销",
+      "group": "controls",
+      "origin": "l18a_slots3"
+    },
+    "q08_wait1": {
+      "parent": "q07_slots3",
+      "strategy": "async-granularity",
+      "point": "wait1",
+      "source": "hgemm_mma_stage_swizzle.cu:414",
+      "signals": [
+        "long",
+        "barrier"
+      ],
+      "mechanism": "稳态保留一个未完成组，尾段必须 wait_group 0 防止读取未就绪数据",
+      "group": "controls",
+      "origin": "l19_ring3"
+    },
+    "q09_next_b": {
+      "parent": "p15_next_a",
+      "strategy": "software-prefetch",
+      "point": "next-b",
+      "source": "hgemm_mma_stage_swizzle.cu:447",
+      "signals": [
+        "short",
+        "hm"
+      ],
+      "mechanism": "跨 K32 预取下一轮第一片 B，检查 MMA 供数",
+      "group": "controls",
+      "origin": "l23_next_b"
+    },
+    "q10_stripe": {
+      "parent": "p15_next_a",
+      "strategy": "block-swizzle",
+      "point": "control-stripe",
+      "source": "hgemm_mma_stage_swizzle.cu:185",
+      "signals": [
+        "l2",
+        "read"
+      ],
+      "mechanism": "缩短同一条带 B 的复用距离，比较 L2 与 DRAM",
+      "group": "controls",
+      "origin": "l25_stripe"
+    },
+    "q11_scalar_b": {
+      "parent": "p15_next_a",
+      "strategy": "matrix-fragment-load",
+      "point": "remove-ld-b-final",
+      "source": "hgemm_mma_stage_swizzle.cu:304",
+      "signals": [
+        "shared",
+        "short"
+      ],
+      "mechanism": "保留双槽与 A 首片预取，验证 B 的矩阵加载在终点附近是否仍有贡献",
+      "group": "controls",
+      "origin": "l09_ld_b"
+    },
+    "q12_only_b": {
+      "parent": "p14_pingpong",
+      "strategy": "software-prefetch",
+      "point": "control-next-b",
+      "source": "hgemm_mma_stage_swizzle.cu:447",
+      "signals": [
+        "short",
+        "hm"
+      ],
+      "mechanism": "跨 K32 预取下一轮第一片 B，检查 MMA 供数",
+      "group": "controls",
+      "origin": "l23_next_b"
+    }
+  },
+  "humming": {
+    "m00_base": {
+      "file": "mma_prepacked.cu",
+      "capture": "17_mma_prepacked",
+      "parent": "-",
+      "strategy": "baseline",
+      "point": "transpose",
+      "source": "memory/g2s_loader/loader_b.cuh:190",
+      "signals": [
+        "readsec",
+        "cg"
+      ],
+      "mechanism": "连续 N×K 物理权重作为起点，与预排版保持相同的共享落点",
+      "group": "intermediate",
+      "origin": "g00_transpose",
+      "original_group": "mainline"
+    },
+    "m01_flat": {
+      "file": "18_flat_b.cu",
+      "parent": "m00_base",
+      "strategy": "layout-transform",
+      "point": "flat-b",
+      "source": "memory/g2s_loader/loader_b.cuh:200",
+      "signals": [
+        "readsec",
+        "read"
+      ],
+      "mechanism": "每八个 K 元素打包到相邻列，物理存储和取址要一起改，否则错读 B",
+      "group": "intermediate",
+      "origin": "g01_flat"
+    },
+    "m02_ring": {
+      "file": "19_three_stages.cu",
+      "parent": "m01_flat",
+      "strategy": "multistage-pipeline",
+      "point": "stages",
+      "source": "kernel/humming.cuh:133",
+      "signals": [
+        "smem",
+        "long"
+      ],
+      "mechanism": "先单独增至三级，满足后续 WGMMA 的编译约束，消费端循环仍不展开",
+      "group": "intermediate",
+      "origin": "g03_ring"
+    },
+    "m03_unroll": {
+      "file": "consumer_unroll.cu",
+      "capture": "20_consumer_unroll",
+      "parent": "m02_ring",
+      "strategy": "loop-unroll",
+      "point": "unroll-consumer",
+      "source": "kernel/humming.cuh:215",
+      "signals": [
+        "指令",
+        "reg"
+      ],
+      "mechanism": "展开消费者三级循环以减少动态索引，观察寄存器压力",
+      "group": "intermediate",
+      "origin": "g04_unroll",
+      "original_group": "mainline"
+    },
+    "m04_persistent": {
+      "file": "21_persistent.cu",
+      "parent": "m03_unroll",
+      "strategy": "persistent-scheduling",
+      "point": "persistent",
+      "source": "scheduler.cuh:259",
+      "signals": [
+        "指令",
+        "spread"
+      ],
+      "mechanism": "让固定数量 CTA 领取后续 tile，观察启动摊销与尾波",
+      "group": "intermediate",
+      "origin": "h01_persistent"
+    },
+    "m05_cta": {
+      "file": "22_cta_64x256.cu",
+      "parent": "m04_persistent",
+      "strategy": "cta-tiling",
+      "point": "cta",
+      "source": "utils/context.cuh:95",
+      "signals": [
+        "l2",
+        "read"
+      ],
+      "mechanism": "同面积改变 M/N 比，测 A 与 B 重用方向变化",
+      "group": "intermediate",
+      "origin": "h02_cta"
+    },
+    "m06_warp": {
+      "file": "23_warp_n64.cu",
+      "parent": "m05_cta",
+      "strategy": "warp-mma-tiling",
+      "point": "warp",
+      "source": "utils/context.cuh:96",
+      "signals": [
+        "reg",
+        "occupancy"
+      ],
+      "mechanism": "同一 CTA 每 warp 覆盖两倍 N，线程数相应减半以保持全覆盖",
+      "group": "intermediate",
+      "origin": "h03_warp"
+    },
+    "m07_ss": {
+      "file": "wgmma_persistent.cu",
+      "capture": "24_wgmma_ss",
+      "parent": "m06_warp",
+      "strategy": "tensor-core-dispatch",
+      "point": "ss",
+      "source": "mma/wgmma.cuh:129",
+      "signals": [
+        "wg",
+        "shared"
+      ],
+      "mechanism": "SS 要求描述符、四 warp 发射及提交等待，寄存器归属和写回转置须匹配",
+      "group": "intermediate",
+      "origin": "h03a_ss",
+      "original_group": "mainline"
+    },
+    "m08_stream": {
+      "file": "stream_k.cu",
+      "capture": "25_stream_k",
+      "parent": "m07_ss",
+      "strategy": "work-partition",
+      "point": "work",
+      "source": "scheduler.cuh:110",
+      "signals": [
+        "spread",
+        "atom"
+      ],
+      "mechanism": "前 13 轮整块调度，尾波 20 块按 K 拆分，使用普通写回发布首段和 half2 原子累加，完成后复位锁",
+      "group": "intermediate",
+      "origin": "h11a_atomic",
+      "original_group": "mainline"
+    },
+    "c01_no_grid": {
+      "parent": "m07_ss",
+      "strategy": "persistent-scheduling",
+      "point": "control-persistent",
+      "source": "scheduler.cuh:259",
+      "signals": [
+        "指令",
+        "spread"
+      ],
+      "mechanism": "只把网格从 156 恢复为 2048，测 WGMMA 是否需要常驻调度来摊薄尾波开销",
+      "group": "controls",
+      "origin": "h01_persistent"
+    },
+    "c02_no_wide": {
+      "parent": "m07_ss",
+      "strategy": "warp-mma-tiling",
+      "point": "control-warp",
+      "source": "utils/context.cuh:96",
+      "signals": [
+        "reg",
+        "occupancy"
+      ],
+      "mechanism": "固定 64×256 的 WGMMA，缩小单 warp 的 N 并补足线程，比较寄存器和占用",
+      "group": "controls",
+      "origin": "h03_warp"
+    },
+    "c03_square": {
+      "parent": "c02_no_wide",
+      "strategy": "cta-tiling",
+      "point": "control-cta",
+      "source": "utils/context.cuh:95",
+      "signals": [
+        "l2",
+        "read"
+      ],
+      "mechanism": "固定 warp N32，只改回方形 CTA，避免把宽 warp 和 CTA 的影响混在一起",
+      "group": "controls",
+      "origin": "h02_cta"
+    },
+    "c04_reuse": {
+      "parent": "m08_stream",
+      "strategy": "smem-storage-reuse",
+      "point": "control-storage",
+      "source": "utils/storage.cuh:257",
+      "signals": [
+        "smem",
+        "occupancy"
+      ],
+      "mechanism": "只让写回缓冲与主循环共享空间，比较共享内存占用和吞吐",
+      "group": "controls",
+      "origin": "g02_reuse"
+    },
+    "c05_no_flat": {
+      "parent": "m08_stream",
+      "strategy": "layout-transform",
+      "point": "control-flat-b",
+      "source": "memory/g2s_loader/loader_b.cuh:200",
+      "signals": [
+        "readsec",
+        "read"
+      ],
+      "mechanism": "把预排和读取同步恢复成连续 N×K，检查终点对 B 布局的依赖",
+      "group": "controls",
+      "origin": "g01_flat"
+    },
+    "c06_no_unroll": {
+      "parent": "m08_stream",
+      "strategy": "loop-unroll",
+      "point": "control-unroll-consumer",
+      "source": "kernel/humming.cuh:215",
+      "signals": [
+        "指令",
+        "reg"
+      ],
+      "mechanism": "在最终分 K 任务上只关掉消费端展开，比较动态指令和寄存器开销",
+      "group": "controls",
+      "origin": "g04_unroll"
+    },
+    "c07_advance": {
+      "parent": "m08_stream",
+      "strategy": "index-simplification",
+      "point": "control-advance",
+      "source": "memory/g2s_loader/loader_b.cuh:280",
+      "signals": [
+        "指令",
+        "alu"
+      ],
+      "mechanism": "只对 B 使用滚动指针，检查整数地址计算与耗时是否同时下降",
+      "group": "controls",
+      "origin": "h00_mma"
+    },
+    "c08_permute": {
+      "parent": "m08_stream",
+      "strategy": "layout-transform",
+      "point": "control-permute",
+      "source": "memory/g2s_loader/loader_b.cuh:202",
+      "signals": [
+        "conflict",
+        "指令"
+      ],
+      "mechanism": "只改变 B 共享列序并同步做逆映射，检查冲突和额外地址开销",
+      "group": "controls",
+      "origin": "h04_wgmma"
+    },
+    "c09_raster": {
+      "parent": "m08_stream",
+      "strategy": "block-swizzle",
+      "point": "control-raster",
+      "source": "scheduler.cuh:238",
+      "signals": [
+        "l2",
+        "read"
+      ],
+      "mechanism": "把 M 分组从 1 调到 36，检查 L2 命中和实际节时是否同步改善",
+      "group": "controls",
+      "origin": "h11_raster"
+    }
+  },
+  "experiments": {
+    "g00_transpose": {
+      "parent": "-",
+      "strategy": "baseline",
+      "point": "transpose",
+      "source": "memory/g2s_loader/loader_b.cuh:190",
+      "signals": [
+        "readsec",
+        "cg"
+      ],
+      "mechanism": "连续 N×K 物理权重作为起点，与预排版保持相同的共享落点"
+    },
+    "g01_flat": {
+      "parent": "g00_transpose",
+      "strategy": "layout-transform",
+      "point": "flat-b",
+      "source": "memory/g2s_loader/loader_b.cuh:200",
+      "signals": [
+        "readsec",
+        "read"
+      ],
+      "mechanism": "每八个 K 元素打包到相邻列，物理存储和取址要一起改，否则错读 B"
+    },
+    "g02_reuse": {
+      "parent": "g01_flat",
+      "strategy": "smem-storage-reuse",
+      "point": "storage",
+      "source": "utils/storage.cuh:257",
+      "signals": [
+        "smem",
+        "occupancy"
+      ],
+      "mechanism": "输入和 C 的生命周期错开，复用存储前须等待上一阶段结束"
+    },
+    "g03_ring": {
+      "parent": "g02_reuse",
+      "strategy": "multistage-pipeline",
+      "point": "stages",
+      "source": "kernel/humming.cuh:133",
+      "signals": [
+        "smem",
+        "long"
+      ],
+      "mechanism": "增加一个在途阶段，比较长依赖和共享容量"
+    },
+    "g04_unroll": {
+      "parent": "g03_ring",
+      "strategy": "loop-unroll",
+      "point": "unroll-consumer",
+      "source": "kernel/humming.cuh:215",
+      "signals": [
+        "指令",
+        "reg"
+      ],
+      "mechanism": "展开消费者三级循环以减少动态索引，观察寄存器压力"
+    },
+    "h00_mma": {
+      "parent": "g04_unroll",
+      "strategy": "index-simplification",
+      "point": "advance",
+      "source": "memory/g2s_loader/loader_b.cuh:280",
+      "signals": [
+        "指令",
+        "alu"
+      ],
+      "mechanism": "将 K 块起始地址滚动更新，核对整数指令与地址依赖"
+    },
+    "h01_persistent": {
+      "parent": "h00_mma",
+      "strategy": "persistent-scheduling",
+      "point": "persistent",
+      "source": "scheduler.cuh:259",
+      "signals": [
+        "指令",
+        "spread"
+      ],
+      "mechanism": "让固定数量 CTA 领取后续 tile，观察启动摊销与尾波"
+    },
+    "h02_cta": {
+      "parent": "h01_persistent",
+      "strategy": "cta-tiling",
+      "point": "cta",
+      "source": "utils/context.cuh:95",
+      "signals": [
+        "l2",
+        "read"
+      ],
+      "mechanism": "同面积改变 M/N 比，测 A 与 B 重用方向变化"
+    },
+    "h03_warp": {
+      "parent": "h02_cta",
+      "strategy": "warp-mma-tiling",
+      "point": "warp",
+      "source": "utils/context.cuh:96",
+      "signals": [
+        "reg",
+        "occupancy"
+      ],
+      "mechanism": "同一 CTA 每 warp 覆盖两倍 N，线程数相应减半以保持全覆盖"
+    },
+    "h03a_ss": {
+      "parent": "h03_warp",
+      "strategy": "tensor-core-dispatch",
+      "point": "ss",
+      "source": "mma/wgmma.cuh:129",
+      "signals": [
+        "wg",
+        "shared"
+      ],
+      "mechanism": "SS 要求描述符、四 warp 发射及提交等待，寄存器归属和写回转置须匹配"
+    },
+    "h04_wgmma": {
+      "parent": "h03a_ss",
+      "strategy": "layout-transform",
+      "point": "permute",
+      "source": "memory/g2s_loader/loader_b.cuh:202",
+      "signals": [
+        "conflict",
+        "指令"
+      ],
+      "mechanism": "改变 B 列序后同时还原输出列和通道尺度索引，避免错列"
+    },
+    "h04a_barrier": {
+      "parent": "h04_wgmma",
+      "strategy": "selective-synchronization",
+      "point": "mbar",
+      "source": "memory/g2s_pipeline.cuh:518",
+      "signals": [
+        "barrier",
+        "指令"
+      ],
+      "mechanism": "保持 cp.async，改用 mbarrier 到达和相位等待，未配对会死锁"
+    },
+    "h05_tma_a": {
+      "parent": "h04a_barrier",
+      "strategy": "tma-load",
+      "point": "tma-a",
+      "source": "memory/g2s_loader/loader_a.cuh:99",
+      "signals": [
+        "tmal",
+        "cg"
+      ],
+      "mechanism": "A 描述符及到达字节数必须匹配，禁用额外数据预取"
+    },
+    "h05a_prefetch_a": {
+      "parent": "h05_tma_a",
+      "strategy": "software-prefetch",
+      "point": "prefetch-a",
+      "source": "memory/g2s_loader/loader_a.cuh:118",
+      "signals": [
+        "long",
+        "read"
+      ],
+      "mechanism": "在 TMA 加载前预取 A 数据，比较 L2 代价和长依赖"
+    },
+    "h06_tma_b": {
+      "parent": "h05a_prefetch_a",
+      "strategy": "tma-load",
+      "point": "tma-b",
+      "source": "memory/g2s_loader/loader_b.cuh:103",
+      "signals": [
+        "tmal",
+        "cg"
+      ],
+      "mechanism": "B 描述符须保持 WGMMA 的逻辑列映射，单独验证五维载入"
+    },
+    "h07_tma_scale": {
+      "parent": "h06_tma_b",
+      "strategy": "tma-load",
+      "point": "tma-scale",
+      "source": "memory/g2s_loader/loader_bs.cuh:96",
+      "signals": [
+        "tmal",
+        "cg"
+      ],
+      "mechanism": "只替换单位通道尺度搬运，检查异步事务增量"
+    },
+    "h07a_prefetch_scale": {
+      "parent": "h07_tma_scale",
+      "strategy": "software-prefetch",
+      "point": "prefetch-scale",
+      "source": "memory/g2s_loader/loader_bs.cuh:107",
+      "signals": [
+        "long",
+        "read"
+      ],
+      "mechanism": "只加通道尺度预取，比较额外发射成本"
+    },
+    "h08_tma_c": {
+      "parent": "h07a_prefetch_scale",
+      "strategy": "tma-store",
+      "point": "tma-c",
+      "source": "epilogue/gmem_writer.cuh:214",
+      "signals": [
+        "tmas",
+        "stg"
+      ],
+      "mechanism": "C 经 TMA 写回，写组提交及等待避免覆盖仍在读取的共享缓冲"
+    },
+    "h09_roles": {
+      "parent": "h08_tma_c",
+      "strategy": "warp-specialization",
+      "point": "roles",
+      "source": "kernel/humming_ws.cuh:77",
+      "signals": [
+        "wg",
+        "barrier"
+      ],
+      "mechanism": "生产和消费各用一个 warpgroup，空满屏障保护跨组交接，先不倾斜寄存器预算"
+    },
+    "h09a_unroll": {
+      "parent": "h09_roles",
+      "strategy": "loop-unroll",
+      "point": "unroll-producer",
+      "source": "kernel/humming_ws.cuh:137",
+      "signals": [
+        "指令",
+        "reg"
+      ],
+      "mechanism": "只展开生产者完整三级循环，消费者保持展开"
+    },
+    "h10_registers": {
+      "parent": "h09a_unroll",
+      "strategy": "register-budget",
+      "point": "budget",
+      "source": "kernel/humming_ws.cuh:78",
+      "signals": [
+        "local",
+        "wg"
+      ],
+      "mechanism": "先由生产者释放，再允许消费者增配，单边增加可能阻塞"
+    },
+    "h11_raster": {
+      "parent": "h10_registers",
+      "strategy": "block-swizzle",
+      "point": "raster",
+      "source": "scheduler.cuh:238",
+      "signals": [
+        "l2",
+        "read"
+      ],
+      "mechanism": "M 分组为 36，检查同列 B 的复用距离"
+    },
+    "h11a_atomic": {
+      "parent": "h11_raster",
+      "strategy": "work-partition",
+      "point": "work",
+      "source": "scheduler.cuh:110",
+      "signals": [
+        "spread",
+        "atom"
+      ],
+      "mechanism": "整块尾波改按 K 切分，需要首段发布、其余原子加及锁复位，缺一会丢部分和"
+    },
+    "h12_stream": {
+      "parent": "h11a_atomic",
+      "strategy": "tma-reduce-add",
+      "point": "reduce",
+      "source": "epilogue/gmem_writer.cuh:222",
+      "signals": [
+        "red",
+        "atom"
+      ],
+      "mechanism": "只替换非首段归约写回，保持 K 区间、首段发布及锁协议"
+    },
+    "s00_ss": {
+      "parent": "h01_persistent",
+      "strategy": "tensor-core-dispatch",
+      "point": "square-ss",
+      "source": "mma/wgmma.cuh:129",
+      "signals": [
+        "wg",
+        "shared"
+      ],
+      "mechanism": "方形配置先使用 SS 的必要描述符和寄存器映射，继续整 CTA 同步写回"
+    },
+    "s00a_store": {
+      "parent": "s00_ss",
+      "strategy": "selective-synchronization",
+      "point": "square-store",
+      "source": "epilogue/pipeline.cuh:33",
+      "signals": [
+        "barrier",
+        "stg"
+      ],
+      "mechanism": "每组独占不同行，写回屏障缩到 128 线程，跨组复用前仍需 CTA 同步"
+    },
+    "s01_permute": {
+      "parent": "s00a_store",
+      "strategy": "layout-transform",
+      "point": "square-permute",
+      "source": "memory/g2s_loader/loader_b.cuh:202",
+      "signals": [
+        "conflict",
+        "指令"
+      ],
+      "mechanism": "在方形配置单独更换 B 的列置换并配对逆映射"
+    },
+    "s02_stream": {
+      "parent": "s01_permute",
+      "strategy": "work-partition",
+      "point": "square-k",
+      "source": "scheduler.cuh:110",
+      "signals": [
+        "spread",
+        "atom"
+      ],
+      "mechanism": "让方形尾块分摊 K，跨 CTA 部分和需有序发布与归约"
+    },
+    "s03_raster": {
+      "parent": "s02_stream",
+      "strategy": "block-swizzle",
+      "point": "square-group",
+      "source": "scheduler.cuh:238",
+      "signals": [
+        "l2",
+        "read"
+      ],
+      "mechanism": "每八个 M 块成组，提高 B 复用"
+    },
+    "s04_wait": {
+      "parent": "s03_raster",
+      "strategy": "wgmma-async-overlap",
+      "point": "square-wait",
+      "source": "kernel/humming.cuh:152",
+      "signals": [
+        "barrier",
+        "wg"
+      ],
+      "mechanism": "拆开发射和等待，将片段准备插到两者之间，保持累加器在等待前不被读取"
+    },
+    "x01_plain_a": {
+      "parent": "h12_stream",
+      "strategy": "smem-swizzle",
+      "point": "no-a-xor",
+      "source": "mma/wgmma.cuh:136",
+      "signals": [
+        "wg",
+        "long"
+      ],
+      "mechanism": "反向消融 A 的 64 B 交错，线性 K8 平面需同时改 TMA 坐标与 SS 描述符"
+    },
+    "x02_plain_c": {
+      "parent": "h12_stream",
+      "strategy": "smem-swizzle",
+      "point": "no-c-xor",
+      "source": "epilogue/smem_writer.cuh:194",
+      "signals": [
+        "wconf",
+        "tmas"
+      ],
+      "mechanism": "反向消融 C 的 128 B 异或，寄存器落点和 TMA 写回须一致"
+    },
+    "x03_early_scale": {
+      "parent": "h12_stream",
+      "strategy": "software-prefetch",
+      "point": "early_scale",
+      "source": "kernel/humming_ws.cuh:127",
+      "signals": [
+        "long",
+        "tmal"
+      ],
+      "mechanism": "只改尺度 TMA 发射时机，检查更长的隐藏延迟窗口是否抵消与主循环竞争的代价"
+    },
+    "x04_grid78": {
+      "parent": "h11_raster",
+      "strategy": "persistent-scheduling",
+      "point": "grid78",
+      "source": "scheduler.cuh:108",
+      "signals": [
+        "occupancy",
+        "wg"
+      ],
+      "mechanism": "固定整块任务与寄存器，单独将常驻任务数从每 SM 两个降到一个，检查延迟隐藏能力"
+    },
+    "x05_bounds": {
+      "parent": "h08_tma_c",
+      "strategy": "register-budget",
+      "point": "bounds",
+      "source": "kernel/humming.cuh:11",
+      "signals": [
+        "reg",
+        "occupancy"
+      ],
+      "mechanism": "在分工前固定 TMA 和网格，单测 launch_bounds 的最小块数提示对编译器寄存器分配的影响"
+    }
+  },
+  "leet_experiments": {
+    "l00_thread4": {
+      "parent": "-",
+      "strategy": "baseline",
+      "point": "thread-base",
+      "source": "hgemm_mma_stage_swizzle.cu:190",
+      "signals": [
+        "指令",
+        "occupancy"
+      ],
+      "mechanism": "每线程保留四行累加值，测定相同 warp 列映射的起点"
+    },
+    "l01_thread8": {
+      "parent": "l00_thread4",
+      "strategy": "thread-tiling",
+      "point": "thread-m",
+      "source": "hgemm_mma_stage_swizzle.cu:188",
+      "signals": [
+        "ldg",
+        "reg"
+      ],
+      "mechanism": "一次读取的 B 服务更多输出行，检查全局读取下降能否补偿寄存器压力"
+    },
+    "l02_lanes": {
+      "parent": "l01_thread8",
+      "strategy": "coalesced-access",
+      "point": "lane-n",
+      "source": "hgemm_mma_stage_swizzle.cu:209",
+      "signals": [
+        "readsec",
+        "writesec"
+      ],
+      "mechanism": "同一组四个线程连续处理八列，B 的列归属与 C 必须一致，否则结果会错列"
+    },
+    "l03_stage_a": {
+      "parent": "l02_lanes",
+      "strategy": "shared-memory-staging",
+      "point": "stage-a",
+      "source": "hgemm_mma_stage_swizzle.cu:193",
+      "signals": [
+        "ldg",
+        "shared"
+      ],
+      "mechanism": "将重复的 A 读取换成共享访问，写完才能消费，所有读者结束后才能覆盖"
+    },
+    "l04_stage_b": {
+      "parent": "l03_stage_a",
+      "strategy": "shared-memory-staging",
+      "point": "stage-b",
+      "source": "hgemm_mma_stage_swizzle.cu:194",
+      "signals": [
+        "ldg",
+        "shared"
+      ],
+      "mechanism": "B 的共享分块应减少重复全局加载，观察额外共享冲突"
+    },
+    "l05_vector_a": {
+      "parent": "l04_stage_b",
+      "strategy": "vectorized-load-store",
+      "point": "vector-a",
+      "source": "hgemm_mma_stage_swizzle.cu:241",
+      "signals": [
+        "ldg",
+        "stshared"
+      ],
+      "mechanism": "A 的载入与暂存按相同 16 字节向量搬运，减少标量拷贝"
+    },
+    "l06_vector_b": {
+      "parent": "l05_vector_a",
+      "strategy": "vectorized-load-store",
+      "point": "vector-b",
+      "source": "hgemm_mma_stage_swizzle.cu:254",
+      "signals": [
+        "ldg",
+        "stshared"
+      ],
+      "mechanism": "B 向量搬运减少标量指令，比较读扇区及写共享开销"
+    },
+    "l07_mma": {
+      "parent": "l06_vector_b",
+      "strategy": "tensor-core-dispatch",
+      "point": "mma",
+      "source": "hgemm_mma_stage_swizzle.cu:391",
+      "signals": [
+        "hm",
+        "指令"
+      ],
+      "mechanism": "MMA 要求指定的 lane 片段，沿用 SIMT 标量寄存器会混淆行列，检查 HMMA 发射"
+    },
+    "l08_ld_a": {
+      "parent": "l07_mma",
+      "strategy": "matrix-fragment-load",
+      "point": "ld-a",
+      "source": "hgemm_mma_stage_swizzle.cu:289",
+      "signals": [
+        "shared",
+        "short"
+      ],
+      "mechanism": "A 用矩阵片段加载，减少通用共享读，保留 B 手动拼装"
+    },
+    "l09_ld_b": {
+      "parent": "l08_ld_a",
+      "strategy": "matrix-fragment-load",
+      "point": "ld-b",
+      "source": "hgemm_mma_stage_swizzle.cu:304",
+      "signals": [
+        "shared",
+        "short"
+      ],
+      "mechanism": "B 需转置读取，比较指令节省和共享读冲突"
+    },
+    "l10_pad_b": {
+      "parent": "l09_ld_b",
+      "strategy": "smem-padding",
+      "point": "pad-b",
+      "source": "hgemm_mma_stage_swizzle.cu:196",
+      "signals": [
+        "conflict",
+        "wconf"
+      ],
+      "mechanism": "B 行距增加八个 half 使相邻行的 bank 起点错开"
+    },
+    "l11_xor_a": {
+      "parent": "l10_pad_b",
+      "strategy": "smem-swizzle",
+      "point": "xor-a",
+      "source": "hgemm_mma_stage_swizzle.cu:239",
+      "signals": [
+        "conflict",
+        "wconf"
+      ],
+      "mechanism": "读写两端同一 XOR 才能还原 A，检查 bank 冲突"
+    },
+    "l12_async_a": {
+      "parent": "l11_xor_a",
+      "strategy": "async-copy",
+      "point": "async-a",
+      "source": "hgemm_mma_stage_swizzle.cu:241",
+      "signals": [
+        "ca",
+        "ldg"
+      ],
+      "mechanism": "数据可见必须提交、等完成再同步，A 直接送入共享内存，B 保持同步搬运"
+    },
+    "l13_async_b": {
+      "parent": "l12_async_a",
+      "strategy": "async-copy",
+      "point": "async-b",
+      "source": "hgemm_mma_stage_swizzle.cu:254",
+      "signals": [
+        "ca",
+        "ldg"
+      ],
+      "mechanism": "B 加入已存在的提交组，检查普通全局加载是否进一步减少"
+    },
+    "l13x_commit": {
+      "parent": "l13_async_b",
+      "strategy": "async-granularity",
+      "point": "commit",
+      "source": "hgemm_mma_stage_swizzle.cu:264",
+      "signals": [
+        "barrier",
+        "指令"
+      ],
+      "mechanism": "缩小提交粒度，等待仍放在 K32 末尾，比较提交管理成本"
+    },
+    "l14_cg_a": {
+      "parent": "l13_async_b",
+      "strategy": "cache-policy",
+      "point": "cg-a",
+      "source": "hgemm_mma_stage_swizzle.cu:241",
+      "signals": [
+        "cg",
+        "ca"
+      ],
+      "mechanism": "只让 A 绕过 L1，检查旁路数量和缓存代价"
+    },
+    "l15_cg_b": {
+      "parent": "l14_cg_a",
+      "strategy": "cache-policy",
+      "point": "cg-b",
+      "source": "hgemm_mma_stage_swizzle.cu:254",
+      "signals": [
+        "cg",
+        "ca"
+      ],
+      "mechanism": "再让 B 绕过 L1，检查 L1 访问是否归零"
+    },
+    "l16_hint_a": {
+      "parent": "l15_cg_b",
+      "strategy": "software-prefetch",
+      "point": "hint-a",
+      "source": "hgemm_mma_stage_swizzle.cu:37",
+      "signals": [
+        "read",
+        "l2"
+      ],
+      "mechanism": "对 A 加 128 字节提示，观察实际 DRAM 读量变化"
+    },
+    "l17_hint_b": {
+      "parent": "l16_hint_a",
+      "strategy": "software-prefetch",
+      "point": "hint-b",
+      "source": "hgemm_mma_stage_swizzle.cu:37",
+      "signals": [
+        "read",
+        "l2"
+      ],
+      "mechanism": "B 也加同宽提示，核对 DRAM 读取与 L2 命中"
+    },
+    "l17a_slots": {
+      "parent": "l17_hint_b",
+      "strategy": "smem-double-buffer",
+      "point": "slots2",
+      "source": "hgemm_mma_stage_swizzle.cu:193",
+      "signals": [
+        "smem",
+        "occupancy"
+      ],
+      "mechanism": "仅扩大环形缓存并轮转地址，不提前发下一块，单测资源代价"
+    },
+    "l18_pingpong": {
+      "parent": "l17a_slots",
+      "strategy": "software-prefetch",
+      "point": "lookahead",
+      "source": "hgemm_mma_stage_swizzle.cu:327",
+      "signals": [
+        "long",
+        "barrier"
+      ],
+      "mechanism": "双槽不变，提前发起下一块加载，复用前仍须等待所有读者"
+    },
+    "l18a_slots3": {
+      "parent": "l18_pingpong",
+      "strategy": "multistage-pipeline",
+      "point": "slots3",
+      "source": "hgemm_mma_stage_swizzle.cu:230",
+      "signals": [
+        "smem",
+        "occupancy"
+      ],
+      "mechanism": "三级序言多准备一块，保留严格等待，观察资源和填充开销"
+    },
+    "l19_ring3": {
+      "parent": "l18a_slots3",
+      "strategy": "async-granularity",
+      "point": "wait1",
+      "source": "hgemm_mma_stage_swizzle.cu:414",
+      "signals": [
+        "long",
+        "barrier"
+      ],
+      "mechanism": "稳态保留一个未完成组，尾段必须 wait_group 0 防止读取未就绪数据"
+    },
+    "l19a_panels": {
+      "parent": "l19_ring3",
+      "strategy": "loop-unroll",
+      "point": "panel-unroll",
+      "source": "hgemm_mma_stage_swizzle.cu:353",
+      "signals": [
+        "指令",
+        "reg"
+      ],
+      "mechanism": "手工展开 K16 的两次调用，保持单套 A 和 B 寄存器"
+    },
+    "l20_reg_a": {
+      "parent": "l19a_panels",
+      "strategy": "register-double-buffer",
+      "point": "reg-a",
+      "source": "hgemm_mma_stage_swizzle.cu:364",
+      "signals": [
+        "short",
+        "reg"
+      ],
+      "mechanism": "先取第二片 A 再发第一片 MMA，观察寄存器与短依赖"
+    },
+    "l21_reg_b": {
+      "parent": "l20_reg_a",
+      "strategy": "register-double-buffer",
+      "point": "reg-b",
+      "source": "hgemm_mma_stage_swizzle.cu:380",
+      "signals": [
+        "short",
+        "reg"
+      ],
+      "mechanism": "B 第二片同样提前，检查两路预取的增量成本"
+    },
+    "l22_next_a": {
+      "parent": "l21_reg_b",
+      "strategy": "software-prefetch",
+      "point": "next-a",
+      "source": "hgemm_mma_stage_swizzle.cu:432",
+      "signals": [
+        "short",
+        "hm"
+      ],
+      "mechanism": "跨 K32 预取下一轮第一片 A，检查共享加载依赖"
+    },
+    "l23_next_b": {
+      "parent": "l22_next_a",
+      "strategy": "software-prefetch",
+      "point": "next-b",
+      "source": "hgemm_mma_stage_swizzle.cu:447",
+      "signals": [
+        "short",
+        "hm"
+      ],
+      "mechanism": "跨 K32 预取下一轮第一片 B，检查 MMA 供数"
+    },
+    "l24_snake": {
+      "parent": "l23_next_b",
+      "strategy": "warp-swizzle",
+      "point": "snake",
+      "source": "hgemm_mma_stage_swizzle.cu:390",
+      "signals": [
+        "hm",
+        "math"
+      ],
+      "mechanism": "奇数行倒序以复用相邻 MMA 操作数，关注计算管线"
+    },
+    "l25_stripe": {
+      "parent": "l24_snake",
+      "strategy": "block-swizzle",
+      "point": "stripe",
+      "source": "hgemm_mma_stage_swizzle.cu:185",
+      "signals": [
+        "l2",
+        "read"
+      ],
+      "mechanism": "缩短同一条带 B 的复用距离，比较 L2 与 DRAM"
+    },
+    "l26_gather": {
+      "parent": "l25_stripe",
+      "strategy": "collective-store",
+      "point": "gather",
+      "source": "hgemm_mma_stage_swizzle.cu:573",
+      "signals": [
+        "stg",
+        "writesec"
+      ],
+      "mechanism": "四线程收集结果后仅组长写回，先固定为 32 位存储，检查 shuffle 成本"
+    },
+    "l27_store128": {
+      "parent": "l26_gather",
+      "strategy": "vectorized-load-store",
+      "point": "wide-store",
+      "source": "hgemm_mma_stage_swizzle.cu:590",
+      "signals": [
+        "stg",
+        "writesec"
+      ],
+      "mechanism": "保持收集不变，四次 32 位写合为一次 128 位写"
+    },
+    "l28_reuse": {
+      "parent": "l27_store128",
+      "strategy": "register-reuse",
+      "point": "reuse-ra",
+      "source": "hgemm_mma_stage_swizzle.cu:564",
+      "signals": [
+        "reg",
+        "指令"
+      ],
+      "mechanism": "写回借用已完成计算的 RA，检查编译器是否已复用寄存器"
+    },
+    "l29_copy_order": {
+      "parent": "l28_reuse",
+      "strategy": "instruction-level-parallelism",
+      "point": "copy-order",
+      "source": "hgemm_mma_stage_swizzle.cu:327",
+      "signals": [
+        "cg",
+        "long"
+      ],
+      "mechanism": "依照原版 A0、A1、B0、B1 的发射顺序，比较两路请求的等待"
+    },
+    "l_ref": {
+      "parent": "-",
+      "strategy": "reference",
+      "point": "reference",
+      "source": "hgemm_mma_stage_swizzle.cu:180",
+      "signals": [
+        "hm",
+        "指令"
+      ],
+      "mechanism": "原始模板与还原终点同形状，检查是否仍有指令调度差距"
+    }
+  }
+}

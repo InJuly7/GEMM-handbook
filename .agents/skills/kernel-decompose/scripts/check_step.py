@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Check one measured parent -> child edge against the local strategy catalog."""
+"""Check one measured baseline -> candidate pair against the local strategy catalog."""
 import argparse
 import json
 import math
 from fractions import Fraction
 from pathlib import Path
 from statistics import mean, median
-
-
-LIMIT = Fraction(1, 200)
 
 
 def require(condition, message):
@@ -21,20 +18,13 @@ def number(x):
 
 
 def timing(row, side):
-    require(row[side + "_ok"] is True, f"{side} 正确性未通过")
+    label = "基线" if side == "parent" else "候选"
+    require(row[side + "_ok"] is True, f"{label}正确性未通过")
     values = row[side + "_us"]
     require(isinstance(values, list) and len(values) >= 3 and
-            all(number(x) and x > 0 for x in values), f"{side} 至少需要三组有效正耗时")
+            all(number(x) and x > 0 for x in values), f"{label}至少需要三组有效正耗时")
     # Preserve decimal samples through the ratio and the two-round mean.
     return median(Fraction(str(x)) for x in values)
-
-
-def screening(gain):
-    if abs(gain) <= LIMIT:
-        return "±0.5% 内，默认移入实验"
-    if gain < 0:
-        return "回退，默认移入实验"
-    return "超过 +0.5%，主线候选"
 
 
 def check(path, catalog, cases, target_case=None):
@@ -65,18 +55,19 @@ def check(path, catalog, cases, target_case=None):
             print(f"{name} #{idx}  {float(a):g} -> {float(b):g} us  {float(a/b):.5f}x  "
                   f"耗时降幅 {float(gain):.3%}  噪声 {noise:.3%}  {'通过' if ok else '未通过'}")
         if name == target_case:
-            require(len(gains) == 2, "主线筛选需要目标输入的正序和逆序两轮")
+            require(len(gains) == 2, "目标输入需要正序和逆序两轮")
             target_gain = mean(gains)
     if target_case is not None:
-        print(f"{target_case} 平均节时 {float(target_gain):+.6%}  {screening(target_gain)}")
-    require(passed, "至少一轮未超过噪声，保留该版本，不计为稳定加速")
+        print(f"{target_case} 平均节时 {float(target_gain):+.6%}  "
+              "仅检查稳定性, 主线计时判定见 kernel-tune/scripts/compare.py")
+    require(passed, "至少一轮未超过噪声, 保留该版本, 不计为稳定加速")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step", type=Path)
     parser.add_argument("--case", action="append", required=True)
-    parser.add_argument("--target-case", help="另按指定必测输入的正逆两轮平均节时筛选主线")
+    parser.add_argument("--target-case", help="另列指定必测输入的正逆两轮平均节时")
     parser.add_argument("--catalog", type=Path,
                         default=Path("third-party/kernel-opt-handbook/curriculum.json"))
     args = parser.parse_args()

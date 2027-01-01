@@ -1,0 +1,21 @@
+--- gemm/fp16/mainline/stream_64.cu
++++ vote_only.cu
+@@ -2 +2 @@
+-// stream_64 | grid_312 | work-partition+register-budget | 切分尾波并按每 SM 四个 CTA 限制寄存器
++// vote_only | stream_64 | synchronization | 只保留投票屏障广播末到结果
+@@ -4 +4 @@
+-// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a stream_64.cu -lcublas -o bench && ./bench
++// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a vote_only.cu -lcublas -o bench && ./bench
+@@ -43 +43 @@
+-__global__ void __launch_bounds__(256, 4) gemm_fp16_stream_64(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
++__global__ void __launch_bounds__(256, 4) gemm_fp16_vote_only(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
+@@ -131 +130,0 @@
+-            __syncthreads();
+@@ -133 +131,0 @@
+-            __syncthreads();
+@@ -231 +229 @@
+-    gemm_fp16_stream_64<<<grid, 256, Smem>>>(a, b, c, M, N, K, partials, counts);
++    gemm_fp16_vote_only<<<grid, 256, Smem>>>(a, b, c, M, N, K, partials, counts);
+@@ -315 +313 @@
+-    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_stream_64, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
++    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_vote_only, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));

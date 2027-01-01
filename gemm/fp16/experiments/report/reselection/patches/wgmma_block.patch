@@ -1,0 +1,142 @@
+--- gemm/fp16/mainline/next_a.cu
++++ wgmma_block.cu
+@@ -2,3 +2,3 @@
+-// p15_next_a | p14_pingpong | software-prefetch | 下一轮开始前先取 A 首片段
+-// LeetCUDA 8cf84d6 · hgemm_mma_stage_swizzle.cu · SM90a · CUDA 12.8
+-// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a p15_next_a.cu -lcublas -o bench && ./bench
++// wgmma_block | p15_next_a | layout-transform+tensor-core-dispatch | B 的 8x8 交错块与 WGMMA SS
++// 思路来源: LeetCUDA 8cf84d6, SM90a FP16, WGMMA SS using native row-major inputs.
++// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a wgmma_block.cu -lcublas -o bench && ./bench
+@@ -13,11 +13,22 @@
+-#define LDMATRIX_X4(R0, R1, R2, R3, addr) \
+-    asm volatile("ldmatrix.sync.aligned.x4.m8n8.shared.b16 {%0, %1, %2, %3}, [%4];\n" : "=r"(R0), "=r"(R1), "=r"(R2), "=r"(R3) : "r"(addr))
+-#define LDMATRIX_X2_T(R0, R1, addr) asm volatile("ldmatrix.sync.aligned.x2.trans.m8n8.shared.b16 {%0, %1}, [%2];\n" : "=r"(R0), "=r"(R1) : "r"(addr))
+-#define HMMA16816(RD0, RD1, RA0, RA1, RA2, RA3, RB0, RB1, RC0, RC1)             \
+-    asm volatile(                                                               \
+-        "mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0, %1}, {%2, %3, " \
+-        "%4, %5}, {%6, %7}, {%8, %9};\n"                                        \
+-        : "=r"(RD0), "=r"(RD1)                                                  \
+-        : "r"(RA0), "r"(RA1), "r"(RA2), "r"(RA3), "r"(RB0), "r"(RB1), "r"(RC0), "r"(RC1))
+-
+-__global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
++#define WGMMA_FENCE() asm volatile("wgmma.fence.sync.aligned;" ::: "memory")
++#define WGMMA_COMMIT_GROUP() asm volatile("wgmma.commit_group.sync.aligned;" ::: "memory")
++#define WGMMA_WAIT_GROUP(n) asm volatile("wgmma.wait_group.sync.aligned %0;" :: "n"(n) : "memory")
++#define WGMMA_REG_FENCE(x) asm volatile("" : "+r"(x) :: "memory")
++// SS operands. A is K-major, B is N-major. Each thread accumulates 32 half2 values.
++#define WGMMA_M64N128K16_F16F16F16(d, da, db) \
++    asm volatile("{ .reg .pred p; setp.ne.b32 p, %34, 0; " \
++                 "wgmma.mma_async.sync.aligned.m64n128k16.f16.f16.f16 " \
++                 "{ %0,%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15," \
++                 "%16,%17,%18,%19,%20,%21,%22,%23,%24,%25,%26,%27,%28,%29,%30,%31}," \
++                 " %32, %33, p, 1, 1, 0, 1; }" \
++                 : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3]), \
++                   "+r"(d[4]), "+r"(d[5]), "+r"(d[6]), "+r"(d[7]), \
++                   "+r"(d[8]), "+r"(d[9]), "+r"(d[10]), "+r"(d[11]), \
++                   "+r"(d[12]), "+r"(d[13]), "+r"(d[14]), "+r"(d[15]), \
++                   "+r"(d[16]), "+r"(d[17]), "+r"(d[18]), "+r"(d[19]), \
++                   "+r"(d[20]), "+r"(d[21]), "+r"(d[22]), "+r"(d[23]), \
++                   "+r"(d[24]), "+r"(d[25]), "+r"(d[26]), "+r"(d[27]), \
++                   "+r"(d[28]), "+r"(d[29]), "+r"(d[30]), "+r"(d[31]) \
++                 : "l"(da), "l"(db), "r"(1))
++
++__global__ void __launch_bounds__(256) gemm_fp16_wgmma_block(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
+@@ -26,2 +37,2 @@
+-    const int wm = (warp % 2) * 64, wn = (warp / 2) * 32;
+-    const int m = wm + lane / 4;
++    // Two warpgroups split M into 64-row halves. A warp stores 16 full rows.
++    const int group = warp / 4;
+@@ -33 +44,4 @@
+-    constexpr int LDB = 136;
++    // B is stored in 8x8 blocks, without a swizzle.
++    auto offset_b = [](int k, int n) {
++        return (k / 8) * 1024 + (n / 8) * 64 + (k % 8) * 8;
++    };
+@@ -41 +55 @@
+-            half *bd = sb + (p * STAGES * 16 + stage * 16 + bk) * LDB + bn;
++            half *bd = sb + (p * STAGES + stage) * 2048 + offset_b(bk, bn);
+@@ -49,30 +63 @@
+-    uint32_t acc[4][4][2] = {};
+-    uint32_t ra[4][4], rb[4][2];
+-    auto read_a = [&](int stage, int p) {
+-        const half *ap = sa + (p * STAGES + stage) * 2048;
+-
+-#pragma unroll
+-        for (int i = 0; i < 4; ++i) {
+-            int r = wm + i * 16 + lane % 16, c = (lane / 16) * 8;
+-            uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + (c ^ ((r & 4) << 1)));
+-            LDMATRIX_X4(ra[i][0], ra[i][1], ra[i][2], ra[i][3], addr);
+-        }
+-    };
+-    auto read_b = [&](int stage, int p) {
+-        const half *bp = sb + (p * STAGES + stage) * 16 * LDB;
+-
+-#pragma unroll
+-        for (int j = 0; j < 4; ++j) {
+-            uint32_t addr = __cvta_generic_to_shared(bp + (lane % 16) * LDB + wn + j * 8);
+-            LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
+-        }
+-    };
+-    auto issue = [&]() {
+-#pragma unroll
+-        for (int i = 0; i < 4; ++i) {
+-#pragma unroll
+-            for (int j = 0; j < 4; ++j) {
+-                HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
+-            }
+-        }
+-    };
++    uint32_t acc[32] = {};
+@@ -80,0 +66,3 @@
++        for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
++        WGMMA_FENCE();
++#pragma unroll
+@@ -82,4 +70,12 @@
+-            if (p) read_a(stage, p);
+-            read_b(stage, p);
+-            issue();
+-        }
++            int off = (p * STAGES + stage) * 2048;
++            unsigned a = __cvta_generic_to_shared(sa + off + group * 64 * 16);
++            unsigned b = __cvta_generic_to_shared(sb + off);
++            // Descriptor strides are in 16-byte units. A keeps the original XOR.
++            uint64_t da = (3ull << 62) | (16ull << 32) | (a >> 4);
++            uint64_t db = (8ull << 32) | (128ull << 16) | (b >> 4);
++            WGMMA_M64N128K16_F16F16F16(acc, da, db);
++        }
++        WGMMA_COMMIT_GROUP();
++        WGMMA_WAIT_GROUP(0);
++#pragma unroll
++        for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
+@@ -93 +88,0 @@
+-    read_a(0, 0);
+@@ -99 +93,0 @@
+-        read_a((i + 2) % STAGES, 0);
+@@ -104,12 +98,6 @@
+-        if (i + 1 < STAGES - 1) {
+-            read_a((tiles - STAGES + 2 + i) % STAGES, 0);
+-        }
+-    }
+-#pragma unroll
+-    for (int i = 0; i < 4; ++i) {
+-#pragma unroll
+-        for (int j = 0; j < 4; ++j) {
+-            int offset = (row + m + 16 * i) * N + col + wn + j * 8 + lane % 4 * 2;
+-            *reinterpret_cast<uint32_t *>(C + offset) = acc[i][j][0];
+-            *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[i][j][1];
+-        }
++    }
++#pragma unroll
++    for (int j = 0; j < 16; ++j) {
++        int offset = (row + warp * 16 + lane / 4) * N + col + j * 8 + lane % 4 * 2;
++        *reinterpret_cast<uint32_t *>(C + offset) = acc[j * 2];
++        *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[j * 2 + 1];
+@@ -121 +109 @@
+-constexpr int Smem = Stages * TileK * (BM + BN + 8) * sizeof(half);
++constexpr int Smem = Stages * TileK * (BM + BN) * sizeof(half);
+@@ -194 +182 @@
+-    gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
++    gemm_fp16_wgmma_block<<<grid, 256, Smem>>>(a, b, c, M, N, K);
+@@ -276 +264 @@
+-    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
++    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_wgmma_block, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));

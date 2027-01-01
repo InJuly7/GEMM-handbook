@@ -5,7 +5,7 @@
 | 实验线 | 从这里开始 |
 |---|---|
 | Humming W4A8 融合反量化 GEMM | [28 版整核还原与性能主线](W4A8/README.md) · [逐版报告](W4A8/reports/route.md) |
-| FP16 稠密 GEMM | [测试结论](FP16/README.md) · [LeetCUDA 16 版主线](FP16/reports/leet.md) · [Humming 9 版主线](FP16/reports/humming.md) |
+| FP16 稠密 GEMM | [章节](gemm/fp16/README.md) · [16 版主线和加速比](gemm/fp16/mainline/README.md) · [逐版报告](gemm/fp16/mainline/report/README.md) |
 
 ## W4A8 融合反量化 GEMM
 
@@ -13,10 +13,15 @@
 
 ## FP16 稠密 GEMM
 
-[LeetCUDA](FP16/leet/README.md) 从 33 个还原版本精简到 **16 个主线文件**，双槽流水和 A 首片预取实测 6.0139 ms。[Humming](FP16/humming/README.md) 从 MMA 到 Stream-K 共 **9 个主线文件**。两条主线均按 ±0.5% 筛选，区间内保留项需有协同或依赖证据。[原版还原和对照](FP16/README.md) 单独存放。
+[16 版主线](gemm/fp16/mainline/README.md)从 [thread_tile_4x8](gemm/fp16/mainline/thread_tile_4x8.cu) 一路读到 Stream-K。形状固定为 4096 × 8192 × 8192，加速比只和上一版配对。15 步均通过初测和换输入复测。自 [next_a](gemm/fp16/mainline/report/next_a.md) 起，保持 B 行主序，依次采用共享面板与 WGMMA SS、常驻调度、尾波切分与寄存器预算。终点 [stream_64](gemm/fp16/mainline/report/stream_64.md) 实测 3.8902 ms，141.32 TFLOP/s。预排分支已归档，详见[重新筛选与实测](gemm/fp16/experiments/report/reselection/README.md)。
+
+[54 份 Humming 单文件实验](gemm/fp16/experiments/report/standalone/README.md)可按策略名定位，编译只需 CUDA Toolkit 和标准库。
+
+在 H20 上运行 [Stream-K](gemm/fp16/mainline/stream_64.cu) 的示例
 
 ```bash
-PROFILE=0 bash FP16/tools/run.sh leet FP16/leet/mainline/p06_mma.cu
+nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a gemm/fp16/mainline/stream_64.cu -lcublas -o bench
+./bench
 ```
 
 ### 历史实现与配置实验
@@ -42,7 +47,7 @@ bash tools/SM80/test.sh test cp_async
 
 ## 可选依赖
 
-- 运行新版 FP16 Humming 程序或复现框架实验时，在项目根目录执行 `git submodule update --init third-party/humming`，取回固定版本的源码。
+- 复现历史 Humming 框架实验时，在项目根目录执行 `git submodule update --init third-party/humming`，取回固定版本的源码。
 - 分析 NCU 报告需要 [KDA](https://github.com/NVlabs/kda)，校验优化策略需要 [kernel-opt-handbook](https://github.com/InJuly7/kernel-opt-handbook)。[third-party](third-party/) 中的两个相对链接分别指向项目根目录外的 `../kda` 和 `../kernel-opt-handbook`。
 
 文档中的 `codex-output/` 链接指向本地实验记录。Git 忽略该目录，复测方法见各章。

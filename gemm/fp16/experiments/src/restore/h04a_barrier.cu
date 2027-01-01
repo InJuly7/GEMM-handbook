@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// h04a_barrier | mainline=- | baseline=h04_wgmma | direction=selective-synchronization | change=仅更换 cp.async 完成协议, mbarrier 记录各组到达
+// 思路来源: Humming 2c3631b (Apache-2.0), extracted dense specialization. Driver adapted from SM80 (GPL-3.0).
+// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a h04a_barrier.cu -lcublas -o bench && ./bench
+// Standalone dense FP16 specialization. K32 stages, 16-byte vector copies.
+#include <cuda_runtime.h>
+#include <cuda_fp16.h>
+#include <cublas_v2.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+constexpr int BM = 64, BN = 256, WN = 64, Grid = 156;
+constexpr int Stages = 3, Threads = 128, MathThreads = 128;
+constexpr int ConsumerUnroll = 3;
+constexpr int StageBytes = (BM + BN) * 32 * sizeof(half);
+constexpr int OutputBytes = BM * BN * sizeof(half);
+constexpr int OutputOffset = 1024;
+constexpr int Smem = 1024 + Stages * StageBytes + 1024;
+static_assert(OutputOffset + OutputBytes <= Smem);
+static_assert(Stages >= 3 && (BN / WN) % 4 == 0, "WGMMA needs four cooperating warps and a free input stage");
+
+#define CP_ASYNC_CG(dst, src) \
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16;" :: "r"(dst), "l"(src) : "memory")
+#define WGMMA_FENCE() asm volatile("wgmma.fence.sync.aligned;" ::: "memory")
+#define WGMMA_COMMIT_GROUP() asm volatile("wgmma.commit_group.sync.aligned;" ::: "memory")
+#define WGMMA_WAIT_GROUP(n) asm volatile("wgmma.wait_group.sync.aligned %0;" :: "n"(n) : "memory")
+#define WGMMA_REG_FENCE(x) asm volatile("" : "+r"(x) :: "memory")
+// Compute C^T = B^T A^T. One warpgroup shares both descriptors.
+#define WGMMA_M64N64K16_F16F16F16(d, db, da) \
+    asm volatile("{ .reg .pred p; setp.ne.b32 p, %18, 0; " \
+                 "wgmma.mma_async.sync.aligned.m64n64k16.f16.f16.f16 " \
+                 "{ %0,%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15}, %16, %17, p, 1, 1, 0, 0; }" \
+                 : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3]), \
+                   "+r"(d[4]), "+r"(d[5]), "+r"(d[6]), "+r"(d[7]), \
+                   "+r"(d[8]), "+r"(d[9]), "+r"(d[10]), "+r"(d[11]), \
+                   "+r"(d[12]), "+r"(d[13]), "+r"(d[14]), "+r"(d[15]) \
+                 : "l"(db), "l"(da), "r"(1))
+#define MBARRIER_INIT(ptr, count) \
+    asm volatile("mbarrier.init.shared.b64 [%0], %1;" :: "r"(ptr), "r"(count) : "memory")
+#define MBARRIER_WAIT(ptr, parity) \
+    asm volatile("{ .reg .pred ready; WAIT: mbarrier.try_wait.parity.shared::cta.b64 ready, [%0], %1; " \
+                 "@!ready bra WAIT; }" :: "r"(ptr), "r"(parity) : "memory")
+#define CP_ASYNC_MBARRIER_ARRIVE(ptr) \
+    asm volatile("cp.async.mbarrier.arrive.noinc.shared.b64 [%0];" :: "r"(ptr) : "memory")
+
+// A uses a 64-byte swizzle. B uses a K8 slab stride of BN vectors.
+struct Accumulator {
+    uint32_t reg[WN / 16][16] = {};
+
+    __device__ __forceinline__ void fence() {
+#pragma unroll
+        for (int j = 0; j < WN / 16; ++j)
+#pragma unroll
+            for (int r = 0; r < 16; ++r) WGMMA_REG_FENCE(reg[j][r]);
+    }
+
+    __device__ __forceinline__ void issue(unsigned stage, unsigned k16, unsigned warp) {
+        unsigned a = stage + (warp / (BN / WN)) * 64 * 64;
+        uint64_t da = (2ull << 62) | (32ull << 32) | ((a >> 4) + k16 * 2);
+        fence();
+        WGMMA_FENCE();
+#pragma unroll
+        for (int j = 0; j < WN / 16; ++j) {
+            unsigned row = (warp % (BN / WN)) / 4 * (WN * 4) + j * 64;
+            unsigned b = stage + BM * 64 + (k16 * 2 * BN + row) * 16;
+            uint64_t db = (8ull << 32) | (uint64_t(BN) << 16) | (b >> 4);
+            WGMMA_M64N64K16_F16F16F16(reg[j], db, da);
+        }
+        WGMMA_COMMIT_GROUP();
+    }
+
+    __device__ __forceinline__ void wait() {
+        WGMMA_WAIT_GROUP(0);
+        fence();
+    }
+};
+
+// Each stage has a ready barrier. The scale transfer has its own barrier.
+__global__ __launch_bounds__(Threads, 2)
+void gemm_fp16_h04a_barrier(const half *A,
+             const half *B,
+             half *C,
+             const half *scale,
+             int *locks) {
+    extern __shared__ int4 smem[];
+    unsigned base = __cvta_generic_to_shared(smem);
+    unsigned tid = threadIdx.x, warp = tid / 32, lane = tid % 32;
+    auto stage_addr = [&](unsigned s) { return base + 1024 + s * StageBytes; };
+    auto ready = [&](unsigned s) { return base + Smem - 1024 + 8 * s; };
+    unsigned channel = ready(Stages);
+    for (unsigned tile = blockIdx.x; tile < (4096 / BM) * (8192 / BN); tile += gridDim.x) {
+        constexpr unsigned first = 0, iters = 256;
+        unsigned row0 = tile / (8192 / BN) * BM, col0 = tile % (8192 / BN) * BN;
+        unsigned k0 = first * 4;
+        const int4 *b_ptr = reinterpret_cast<const int4 *>(B) + k0 * 8192 + col0;
+        if (tid == 0) {
+#pragma unroll
+            for (unsigned s = 0; s < Stages; ++s) {
+                MBARRIER_INIT(ready(s), 128u);
+            }
+            MBARRIER_INIT(channel, 128u);
+        }
+        __syncthreads();
+
+        auto load_channel = [&] {
+            if (tid < BN / 8)
+                CP_ASYNC_CG(base + tid * 16, reinterpret_cast<const int4 *>(scale + col0) + tid);
+            CP_ASYNC_MBARRIER_ARRIVE(channel);
+        };
+        auto load_stage = [&](unsigned stage) {
+            unsigned dst = stage_addr(stage), bar = ready(stage);
+#pragma unroll
+            for (unsigned i = 0; i < BM * 4 / Threads; ++i) {
+                unsigned v = tid + i * Threads;
+                unsigned row = v / 4, vec = v % 4;
+                unsigned addr = dst + (v ^ (row / 2 % 4)) * 16;
+                CP_ASYNC_CG(addr, reinterpret_cast<const int4 *>(A) + (row0 + row) * 1024 + k0 + vec);
+            }
+#pragma unroll
+            for (unsigned i = 0; i < BN * 4 / Threads; ++i) {
+                unsigned index = i * Threads + tid;
+                unsigned n = index / 256 * 64 + index % 64, slab = index % 256 / 64;
+                unsigned local = n % (4 * WN);
+                unsigned mapped = n - local + local % WN / 16 * 64 + local / WN * 16 + local % 16;
+                unsigned addr = dst + BM * 64 + (slab * BN + mapped) * 16;
+                CP_ASYNC_CG(addr, b_ptr + slab * 8192 + n);
+            }
+            b_ptr += 4 * 8192;
+            k0 += 4;
+            CP_ASYNC_MBARRIER_ARRIVE(bar);
+        };
+
+        load_stage(0);
+        load_stage(1);
+        Accumulator mma;
+        MBARRIER_WAIT(ready(0), 0u);
+        auto consume_stage = [&](unsigned step, unsigned stage) {
+            if (step == iters - 1) load_channel();
+            mma.issue(stage_addr(stage), 0, warp);
+            mma.wait();
+            __syncthreads();
+            if (step + 2 < iters) load_stage((stage + 2) % Stages);
+            if (step + 1 < iters) MBARRIER_WAIT(ready((stage + 1) % Stages), ((step + 1) / Stages) & 1);
+            mma.issue(stage_addr(stage), 1, warp);
+            mma.wait();
+        };
+#pragma unroll 1
+        for (unsigned cycle = 0; cycle < iters / Stages; ++cycle) {
+#pragma unroll ConsumerUnroll
+            for (unsigned s = 0; s < Stages; ++s) consume_stage(cycle * Stages + s, s);
+        }
+#pragma unroll ConsumerUnroll
+        for (unsigned s = 0; s < Stages; ++s)
+            if (s < iters % Stages) consume_stage(iters - iters % Stages + s, s);
+        MBARRIER_WAIT(channel, 0u);
+        __syncthreads();
+        // The first KiB holds per-column scales. Pack C as 64-column panels.
+        auto *weights = reinterpret_cast<half2 *>(smem);
+        auto *out = reinterpret_cast<half2 *>(smem + OutputOffset / 16);
+        auto sync_output = [&] { __syncthreads(); };
+#pragma unroll
+        for (unsigned j = 0; j < WN / 16; ++j) {
+#pragma unroll
+            for (unsigned pair = 0; pair < 2; ++pair) {
+                unsigned nw = warp % (BN / WN);
+                unsigned col = nw * WN / 8 + j * 2 + pair;
+                half2 factor = weights[col * 4 + lane / 8];
+#pragma unroll
+                for (unsigned i = 0; i < 8; ++i) {
+                    unsigned bits = mma.reg[j][i * 2 + pair];
+                    unsigned other = __shfl_xor_sync(0xffffffff, bits, 4);
+                    unsigned packed = (lane & 4) ? __byte_perm(other, bits, 0x7632)
+                                                  : __byte_perm(bits, other, 0x5410);
+                    unsigned row = warp / (BN / WN) * 64 + i * 8 + lane % 4 * 2 + lane / 4 % 2;
+                    unsigned v = (col / 8 * BM + row) * 8 + (col % 8 ^ row % 8);
+                    out[v * 4 + lane / 8] = __hmul2(*reinterpret_cast<half2 *>(&packed), factor);
+                }
+            }
+        }
+        sync_output();
+#pragma unroll
+        for (unsigned i = 0; i < BM * BN / (MathThreads * 8); ++i) {
+            unsigned idx = i * MathThreads + tid;
+            unsigned row = idx / 8 % BM;
+            unsigned col = idx / (8 * BM) * 8 + idx % 8;
+            unsigned v = (col / 8 * BM + row) * 8 + (col % 8 ^ row % 8);
+            int4 val = reinterpret_cast<int4 *>(out)[v];
+            auto *dest = reinterpret_cast<int4 *>(C) + (row0 + row) * 1024 + col0 / 8 + col;
+            *dest = val;
+        }
+        sync_output();
+        // Output aliases the input ring. No producer can reuse it before all stores finish.
+        __syncthreads();
+    }
+}
+namespace {
+void check(cublasStatus_t status, int line) {
+    if (status != CUBLAS_STATUS_SUCCESS) {
+        fprintf(stderr, "cuBLAS line %d: status %d\n", line, int(status));
+        exit(EXIT_FAILURE);
+    }
+}
+#define CHECK(call) check((call), __LINE__)
+
+}  // namespace
+
+void reference_gemm(const half *a, const half *b, float *ref, int M, int N, int K) {
+    cublasHandle_t handle;
+    CHECK(cublasCreate(&handle));
+    // cuBLAS column-major view: C^T = B^T A^T.
+    const float alpha = 1, beta = 0;
+    CHECK(cublasGemmEx(handle,
+                       CUBLAS_OP_N,
+                       CUBLAS_OP_N,
+                       N,
+                       M,
+                       K,
+                       &alpha,
+                       b,
+                       CUDA_R_16F,
+                       N,
+                       a,
+                       CUDA_R_16F,
+                       K,
+                       &beta,
+                       ref,
+                       CUDA_R_32F,
+                       N,
+                       CUBLAS_COMPUTE_32F,
+                       CUBLAS_GEMM_DEFAULT));
+    CHECK(cublasDestroy(handle));
+}
+
+#undef CHECK
+
+void reference_gemm(const half *a, const half *b, float *ref, int M, int N, int K);
+
+namespace {
+constexpr int M = 4096, N = 8192, K = 8192;
+
+void check(cudaError_t status, int line) {
+    if (status != cudaSuccess) {
+        fprintf(stderr, "CUDA line %d: %s\n", line, cudaGetErrorString(status));
+        exit(EXIT_FAILURE);
+    }
+}
+#define CHECK(call) check((call), __LINE__)
+
+half *packed, *scale;
+int *locks;
+
+__global__ void pack_b(const half *src, half *dst) {
+    unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    int k = i / N, n = i % N;
+    dst[((k / 8) * N + n) * 8 + k % 8] = src[i];
+}
+void setup(half *a, half *b, half *c) {
+    CHECK(cudaMalloc(&packed, K * N * sizeof(half)));
+    CHECK(cudaMalloc(&scale, N * sizeof(half)));
+    std::vector<half> ones(N, __float2half(1.f));
+    CHECK(cudaMemcpy(scale, ones.data(), 2 * N, cudaMemcpyHostToDevice));
+    CHECK(cudaMalloc(&locks, 65536 * sizeof(int)));
+    CHECK(cudaMemset(locks, 0, 65536 * sizeof(int)));
+}
+void finish() {
+    CHECK(cudaFree(packed));
+    CHECK(cudaFree(scale));
+    CHECK(cudaFree(locks));
+}
+void launch(const half *a, const half *b, half *c) {
+    gemm_fp16_h04a_barrier<<<Grid, Threads, Smem>>>(a, packed, c, scale, locks);
+    CHECK(cudaGetLastError());
+}
+
+// Independent, reproducible inputs. The first case uses small integers to
+// check every result exactly. The second exercises FP16 accumulation error.
+__global__ void fill(half *dst, int size, uint32_t seed, bool exact) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= size) return;
+    uint32_t x = i ^ seed;
+    x = (x ^ (x >> 16)) * 0x7feb352du;
+    x = (x ^ (x >> 15)) * 0x846ca68bu;
+    x ^= x >> 16;
+    float value = exact ? ((x & 1) ? 1.f : -1.f) * (1 + ((x >> 1) & 1)) : float(x >> 8) * 0x1p-24f - 0.5f;
+    dst[i] = __float2half(value);
+}
+
+void init_inputs(half *a, half *b, bool exact) {
+    fill<<<M * K / 256, 256>>>(a, M * K, 0x12345678u, exact);
+    CHECK(cudaGetLastError());
+    fill<<<K * N / 256, 256>>>(b, K * N, 0x9abcdef0u, exact);
+    CHECK(cudaGetLastError());
+    pack_b<<<K * N / 256, 256>>>(b, packed);
+    CHECK(cudaGetLastError());
+}
+
+bool validate(half *a, half *b, half *c, float *ref, bool exact) {
+    std::vector<half> out(M * N);
+    std::vector<float> gold(M * N);
+    CHECK(cudaMemcpy(out.data(), c, M * N * sizeof(half), cudaMemcpyDeviceToHost));
+    CHECK(cudaMemcpy(gold.data(), ref, M * N * sizeof(float), cudaMemcpyDeviceToHost));
+    double err2 = 0, ref2 = 0, max_abs = 0;
+    int nonfinite = 0;
+    for (int i = 0; i < M * N; ++i) {
+        double r = gold[i], diff = __half2float(out[i]) - r;
+        if (!std::isfinite(diff)) {
+            ++nonfinite;
+            continue;
+        }
+        err2 += diff * diff;
+        ref2 += r * r;
+        max_abs = std::max(max_abs, std::abs(diff));
+    }
+    double rel = std::sqrt(err2 / ref2);
+    bool ok = nonfinite == 0 && rel <= (exact ? 0.0 : 0.02);
+    printf("%s count=%d nonfinite=%d max_abs=%.8g rel_L2=%.8g %s\n",
+           exact ? "integer" : "uniform",
+           M * N,
+           nonfinite,
+           max_abs,
+           rel,
+           ok ? "PASS" : "FAIL");
+    std::vector<int> counters(65536);
+    CHECK(cudaMemcpy(counters.data(), locks, counters.size() * sizeof(int), cudaMemcpyDeviceToHost));
+    return ok && std::all_of(counters.begin(), counters.end(), [](int v) { return v == 0; });
+}
+
+void benchmark(const half *a, const half *b, half *c) {
+    constexpr int warmup = 5, runs = 7, batch = 3;
+    cudaEvent_t events[runs + 1];
+    for (auto &e : events) CHECK(cudaEventCreate(&e));
+    for (int i = 0; i < warmup; ++i) launch(a, b, c);
+    CHECK(cudaEventRecord(events[0]));
+    for (int i = 0; i < runs; ++i) {
+        for (int j = 0; j < batch; ++j) launch(a, b, c);
+        CHECK(cudaEventRecord(events[i + 1]));
+    }
+    CHECK(cudaEventSynchronize(events[runs]));
+    std::vector<float> ms(runs);
+    printf("warmup=%d runs=%d batch=%d samples_ms:", warmup, runs, batch);
+    for (int i = 0; i < runs; ++i) {
+        CHECK(cudaEventElapsedTime(&ms[i], events[i], events[i + 1]));
+        ms[i] /= batch;
+        printf(" %.6f", ms[i]);
+    }
+    std::sort(ms.begin(), ms.end());
+    const double median = ms[runs / 2];
+    printf("\nmin_ms=%.6f median_ms=%.6f max_ms=%.6f median_TFLOP/s=%.3f\n", ms.front(), median, ms.back(), 2.0 * M * N * K / (median * 1e9));
+    for (auto e : events) CHECK(cudaEventDestroy(e));
+}
+}  // namespace
+
+int main(int argc, char **argv) {
+    cudaDeviceProp prop{};
+    CHECK(cudaGetDeviceProperties(&prop, 0));
+    printf("%s sm_%d%d M=%d N=%d K=%d FP16 inputs/acc/output stages=%d smem=%d\n", prop.name, prop.major, prop.minor, M, N, K, Stages, Smem);
+    CHECK(cudaFuncSetAttribute(gemm_fp16_h04a_barrier, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
+    half *a, *b, *c;
+    float *ref;
+    CHECK(cudaMalloc(&a, M * K * sizeof(half)));
+    CHECK(cudaMalloc(&b, K * N * sizeof(half)));
+    CHECK(cudaMalloc(&c, M * N * sizeof(half)));
+    setup(a, b, c);
+    if (argc == 2 && !strcmp(argv[1], "--profile")) {
+        init_inputs(a, b, false);
+        for (int i = 0; i < 6; ++i) launch(a, b, c);
+        CHECK(cudaDeviceSynchronize());
+        finish();
+        CHECK(cudaFree(c));
+        CHECK(cudaFree(b));
+        CHECK(cudaFree(a));
+        return EXIT_SUCCESS;
+    }
+    CHECK(cudaMalloc(&ref, M * N * sizeof(float)));
+    bool ok = true;
+    for (bool exact : {true, false}) {
+        init_inputs(a, b, exact);
+        CHECK(cudaMemset(c, 0xff, M * N * sizeof(half)));
+        launch(a, b, c);
+        reference_gemm(a, b, ref, M, N, K);
+        ok &= validate(a, b, c, ref, exact);
+        if (ok) {
+            benchmark(a, b, c);
+            ok &= validate(a, b, c, ref, exact);
+        }
+    }
+    CHECK(cudaFree(ref));
+    finish();
+    CHECK(cudaFree(c));
+    CHECK(cudaFree(b));
+    CHECK(cudaFree(a));
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}

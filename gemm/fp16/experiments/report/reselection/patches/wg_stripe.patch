@@ -1,0 +1,23 @@
+--- gemm/fp16/mainline/wgmma_panel.cu
++++ wg_stripe.cu
+@@ -2 +2 @@
+-// wgmma_panel | p15_next_a | smem-swizzle+tensor-core-dispatch | B 的 128 B swizzle 面板与 WGMMA SS
++// wg_stripe | wgmma_panel | block-swizzle | CTA 沿 N 每 2048 列分条
+@@ -4 +4 @@
+-// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a wgmma_panel.cu -lcublas -o bench && ./bench
++// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a wg_stripe.cu -lcublas -o bench && ./bench
+@@ -34 +34 @@
+-__global__ void __launch_bounds__(256) gemm_fp16_wgmma_panel(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
++__global__ void __launch_bounds__(256) gemm_fp16_wg_stripe(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
+@@ -36 +36 @@
+-    const int row = blockIdx.y * 128, col = blockIdx.x * 128;
++    const int row = blockIdx.y * 128, col = (blockIdx.x + blockIdx.z * gridDim.x) * 128;
+@@ -108 +108 @@
+-constexpr bool BlockSwizzle = false;
++constexpr bool BlockSwizzle = true;
+@@ -182 +182 @@
+-    gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
++    gemm_fp16_wg_stripe<<<grid, 256, Smem>>>(a, b, c, M, N, K);
+@@ -264 +264 @@
+-    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_wgmma_panel, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
++    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_wg_stripe, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));

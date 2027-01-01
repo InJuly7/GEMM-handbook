@@ -1,35 +1,28 @@
-# FP16 GEMM / 从 SIMT 到 Stream-K
+# FP16 GEMM / 4096x8192x8192 / 主线
 
-[源码与保留依据](../README.md) / [指标定义](metrics.md)
+[next_a 重选与旧分支去向](../../experiments/report/reselection/README.md).
 
-按 01 → 25 阅读. 点击版本看报告, 点击变化看代码. H20-3e, M × N × K = 4096 × 8192 × 8192.
+H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只计 GEMM 和内部归约, 不计权重预排. 唯一的起点为 thread_tile_4x8. 每一步均须通过初测及新输入复测, 全线直接读取行主序 B.
 
-正数表示节时, 按随机输入正逆两轮的直接父版配对计算.**17 切换实现及 B 的物理布局**, 从这一版重新配对, 16 → 17 不计算单项节时.
+每行只与上一版配对. G 为正逆序各自节时率的均值, 加速比为 1 / (1 - G). 耗时取该版本采集时两序 14 批合并中位数, 跨批展示值不能直接相除. 复测使用重编译和新输入.
 
-| 版本 | 直接父版 | 变化与源码 | 随机 ms | 正序 / 逆序节时 | 平均节时 | 保留依据 | 判定 |
-|---|---|---|---:|---:|---:|---|---|
-| [01_thread4](01_thread4.md) | - | [直接读 A/B, 每线程 4×8](../01_thread4.cu#L10) | 64.1261 | - | - | 主线 | 起点 |
-| [02_thread8](02_thread8.md) | [01_thread4](01_thread4.md) | [M 方向每线程 4 行增至 8 行, 同一 B 值多复用一倍](../02_thread8.cu#L12) | 61.0404 | +4.81% / +4.81% | +4.812% | 主线 | 稳定加速 |
-| [03_stage_a](03_stage_a.md) | [02_thread8](02_thread8.md) | [A 以 K32 经共享内存跨 warp 复用](../03_stage_a.cu#L16) | 24.4892 | +59.88% / +59.88% | +59.878% | 主线 | 稳定加速 |
-| [04_stage_b](04_stage_b.md) | [03_stage_a](03_stage_a.md) | [B 以 K32 经共享内存跨 warp 复用](../04_stage_b.cu#L18) | 22.3143 | +8.89% / +8.90% | +8.892% | 主线 | 稳定加速 |
-| [05_vector_a](05_vector_a.md) | [04_stage_b](04_stage_b.md) | [A 的协作搬运改用 16 B 向量](../05_vector_a.cu#L22) | 20.8904 | +6.39% / +6.36% | +6.375% | 主线 | 稳定加速 |
-| [06_vector_b](06_vector_b.md) | [05_vector_a](05_vector_a.md) | [B 的协作搬运改用 16 B 向量](../06_vector_b.cu#L23) | 19.7406 | +5.50% / +5.50% | +5.503% | 主线 | 稳定加速 |
-| [07_mma](07_mma.md) | [06_vector_b](06_vector_b.md) | [m16n8k16 MMA 及其必需的寄存器片段映射](../07_mma.cu#L70) | 8.9909 | +54.46% / +54.45% | +54.455% | 主线 | 稳定加速 |
-| [08_ld_a](08_ld_a.md) | [07_mma](07_mma.md) | [仅 A 用 ldmatrix.x4](../08_ld_a.cu#L56) | 8.4379 | +6.14% / +6.16% | +6.151% | 主线 | 稳定加速 |
-| [09_pad_b](09_pad_b.md) | [08_ld_a](08_ld_a.md) | [B 行宽从 128 增至 136](../09_pad_b.cu#L29) | 6.8402 | +18.89% / +18.99% | +18.939% | 主线 | 稳定加速 |
-| [10_ld_b](10_ld_b.md) | [09_pad_b](09_pad_b.md) | [仅 B 改用 ldmatrix.x2.trans](../10_ld_b.cu#L61) | 7.1596 | -4.62% / -4.71% | -4.663% | 异步搬运协同 | 未稳定加速 |
-| [11_xor_a](11_xor_a.md) | [10_ld_b](10_ld_b.md) | [A 按 4 行分组异或列地址, 读写使用同一映射](../11_xor_a.cu#L34) | 6.9635 | +2.74% / +2.72% | +2.728% | 主线 | 稳定加速 |
-| [12_async_b](12_async_b.md) | [11_xor_a](11_xor_a.md) | [B 先用 cp.async.ca, 每 K32 提交并等待一组](../12_async_b.cu#L45) | 6.7707 | +2.82% / +2.75% | +2.784% | 主线 | 稳定加速 |
-| [13_async_a](13_async_a.md) | [12_async_b](12_async_b.md) | [A 也使用 cp.async.ca, 沿用 B 的提交和等待](../13_async_a.cu#L44) | 6.3473 | +6.21% / +6.30% | +6.253% | 主线 | 稳定加速 |
-| [14_slots](14_slots.md) | [13_async_a](13_async_a.md) | [轮转两块共享缓存, 仍在提交后立即等待](../14_slots.cu#L29) | 6.5496 | -3.03% / -3.24% | -3.136% | 双槽依赖 | 未稳定加速 |
-| [15_pingpong](15_pingpong.md) | [14_slots](14_slots.md) | [双槽容量不变, 提前发下一轮拷贝并在当前计算后等待](../15_pingpong.cu#L82) | 6.5201 | +0.39% / +0.47% | +0.430% | A 预取协同 | 稳定加速 |
-| [16_next_a](16_next_a.md) | [15_pingpong](15_pingpong.md) | [下一轮开始前先取 A 首片段](../16_next_a.cu#L93) | 6.0139 | +7.79% / +7.76% | +7.774% | 主线 | 稳定加速 |
-| [17_mma_prepacked](17_mma_prepacked.md) | - | [MMA, 连续 N×K 权重, 独立写回缓存](../17_mma_prepacked.cu#L153) | 6.0928 | - | - | 主线 | 切换实现 |
-| [18_flat_b](18_flat_b.md) | [17_mma_prepacked](17_mma_prepacked.md) | [B 改排为 K/8×N×8, 匹配读取坐标](../18_flat_b.cu#L42) | 6.0394 | +0.88% / +0.82% | +0.849% | 主线 | 稳定加速 |
-| [19_three_stages](19_three_stages.md) | [18_flat_b](18_flat_b.md) | [K32 流水从两级改为三级](../19_three_stages.cu#L103) | 6.0416 | +0.01% / -0.08% | -0.031% | 三级依赖 | 未稳定加速 |
-| [20_consumer_unroll](20_consumer_unroll.md) | [19_three_stages](19_three_stages.md) | [展开消费端三级循环](../20_consumer_unroll.cu#L105) | 5.9357 | +1.67% / +1.82% | +1.744% | 主线 | 稳定加速 |
-| [21_persistent](21_persistent.md) | [20_consumer_unroll](20_consumer_unroll.md) | [固定 156 个常驻 CTA 领取任务](../21_persistent.cu#L17) | 5.9637 | -0.47% / -0.41% | -0.439% | WGMMA 协同 | 未稳定加速 |
-| [22_cta_64x256](22_cta_64x256.md) | [21_persistent](21_persistent.md) | [CTA 从 128×128 改为 64×256](../22_cta_64x256.cu#L17) | 6.1065 | -2.34% / -2.84% | -2.588% | 分块依赖 | 未稳定加速 |
-| [23_warp_n64](23_warp_n64.md) | [22_cta_64x256](22_cta_64x256.md) | [Warp N 从 32 扩到 64, 匹配线程数](../23_warp_n64.cu#L17) | 6.0151 | +1.53% / +1.82% | +1.673% | 主线 | 稳定加速 |
-| [24_wgmma_ss](24_wgmma_ss.md) | [23_warp_n64](23_warp_n64.md) | [MMA 切换到 WGMMA SS, 保持 B 的线性列序](../24_wgmma_ss.cu#L292) | 4.0610 | +32.45% / +32.51% | +32.479% | 主线 | 稳定加速 |
-| [25_stream_k](25_stream_k.md) | [24_wgmma_ss](24_wgmma_ss.md) | [尾波分 K, 使用 half2 原子累加并复位锁](../25_stream_k.cu#L207) | 3.9684 | +2.13% / +2.42% | +2.274% | 主线 | 稳定加速 |
+| 报告与源码 | 基线 | 本步技术 | us | 耗时占基线 | 加速比 | G | 复测 G | 点数 |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| [thread_tile_4x8](thread_tile_4x8.md) / [代码](../thread_tile_4x8.cu) | 起点 | SIMT 每线程 4x8 | 64126.1 | - | - | - | - | 0 |
+| [thread_tile_8x8](thread_tile_8x8.md) / [代码](../thread_tile_8x8.cu) | [thread_tile_4x8](thread_tile_4x8.md) | 每线程 8x8 | 61040.4 | 95.19% | 1.051x | +4.81198% | +4.82574% | 1 |
+| [stage_a](stage_a.md) / [代码](../stage_a.cu) | [thread_tile_8x8](thread_tile_8x8.md) | CTA 共用 A | 24489.2 | 40.12% | 2.492x | +59.87783% | +59.85099% | 1 |
+| [stage_b](stage_b.md) / [代码](../stage_b.cu) | [stage_a](stage_a.md) | CTA 共用 B | 22314.3 | 91.11% | 1.098x | +8.89216% | +8.94259% | 1 |
+| [vector_a](vector_a.md) / [代码](../vector_a.cu) | [stage_b](stage_b.md) | A 向量搬运 | 20890.4 | 93.62% | 1.068x | +6.37538% | +6.38832% | 1 |
+| [vector_b](vector_b.md) / [代码](../vector_b.cu) | [vector_a](vector_a.md) | B 向量搬运 | 19740.6 | 94.50% | 1.058x | +5.50267% | +5.52664% | 1 |
+| [mma](mma.md) / [代码](../mma.cu) | [vector_b](vector_b.md) | warp 级 MMA | 8990.9 | 45.54% | 2.196x | +54.45526% | +54.82809% | 1 |
+| [ldmatrix_a](ldmatrix_a.md) / [代码](../ldmatrix_a.cu) | [mma](mma.md) | A 的矩阵片段加载 | 8437.9 | 93.85% | 1.066x | +6.15089% | +6.12416% | 1 |
+| [pad_b](pad_b.md) / [代码](../pad_b.cu) | [ldmatrix_a](ldmatrix_a.md) | B 共享行距填充 | 6840.2 | 81.06% | 1.234x | +18.93877% | +19.03998% | 1 |
+| [async_a](async_a.md) / [代码](../async_a.cu) | [pad_b](pad_b.md) | 只异步搬运 A | 6617.9 | 97.60% | 1.025x | +2.39900% | +2.36240% | 1 |
+| [matrix_b_async_a](matrix_b_async_a.md) / [代码](../matrix_b_async_a.cu) | [async_a](async_a.md) | B 转置矩阵加载 | 6522.6 | 98.63% | 1.014x | +1.37384% | +1.37301% | 1 |
+| [dual_async](dual_async.md) / [代码](../dual_async.cu) | [matrix_b_async_a](matrix_b_async_a.md) | A 的 XOR 与 B 异步搬运 | 6347.3 | 96.51% | 1.036x | +3.48991% | +3.53650% | 2 |
+| [next_a](next_a.md) / [代码](../next_a.cu) | [dual_async](dual_async.md) | 双槽重叠与 A 首片预取 | 6013.9 | 94.71% | 1.056x | +5.29115% | +5.28996% | 3 |
+| [wgmma_panel](wgmma_panel.md) / [代码](../wgmma_panel.cu) | [next_a](next_a.md) | B 共享面板与 WGMMA SS | 4180.2 | 69.56% | 1.438x | +30.44385% | +30.50488% | 2 |
+| [grid_312](grid_312.md) / [代码](../grid_312.cu) | [wgmma_panel](wgmma_panel.md) | 312 个常驻 CTA | 4009.8 | 95.98% | 1.042x | +4.02483% | +4.31892% | 1 |
+| [stream_64](stream_64.md) / [代码](../stream_64.cu) | [grid_312](grid_312.md) | 尾波切分与寄存器预算 | 3890.2 | 97.37% | 1.027x | +2.63452% | +2.27553% | 2 |
+
+[变量核验和补测](../../experiments/report/steps/README.md) / [初筛复测](../../experiments/report/mainline/validation.md) / [原始顺序](../../experiments/report/intermediate/README.md) / [逐版证据](../../experiments/report/mainline/README.md) / [复现](../../README.md#复测) / [指标定义](metrics.md)
