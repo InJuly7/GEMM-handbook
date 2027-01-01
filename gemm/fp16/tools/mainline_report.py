@@ -16,7 +16,7 @@ import step_trials as trials
 import standalone_report as dense
 from standalone import kernel_name
 from audit_route import verify_route
-from lineage import BASE, BATCHES, CAPTURE, HISTORY, MAINLINE, NEW, ORIGINAL_BASE, PLAN, ROUTE_BASE, ROUTE as STEPS, path_for, savings, verified_digest
+from lineage import BASE, BATCHES, CAPTURE, HISTORY, MAINLINE, NEW, ORIGINAL_BASE, PLAN, ROUTE_BASE, SWITCH, ROUTE as STEPS, path_for, savings, verified_digest
 from mainline_lessons import CANDIDATES, LESSONS
 from report import FIELDS, PAGES, ROUTE, load, sass, save
 
@@ -319,11 +319,22 @@ def delta(previous, lesson):
     a, b = previous.a, previous.b
     # Quote only changed lines, verbatim, from the checked files.
     changes = unified_diff(a.src.read_text().splitlines()[5:], b.src.read_text().splitlines()[5:], n=0, lineterm="")
-    fragments = lesson["fragments"]
+    fragments = lesson.get("fragments", ())
     code = [l for l in changes if l.startswith(("+", "-")) and not l.startswith(("+++", "---"))
             and l[1:].strip() and not l[1:].strip().startswith("//")
             and (not fragments or any(s in l for s in fragments))][:15]
-    if b.name not in list(MAINLINE)[:8]:
+    if "excerpts" in lesson:
+        # A replacement kernel has no meaningful line-by-line alignment.
+        # Show corresponding stages with their actual source line numbers.
+        code = []
+        for stage, before, after in lesson["excerpts"]:
+            code.append(f"@@ {stage} @@")
+            for cap, sign, markers in ((a, "-", before), (b, "+", after)):
+                lines = cap.src.read_text().splitlines()
+                for marker in markers:
+                    (i, line), = [(i, line) for i, line in enumerate(lines, 1) if marker in line]
+                    code.append(f"{sign} {cap.src.name}#L{i}  {line.strip()}")
+    elif b.name not in list(MAINLINE)[:8]:
         # Preserve hunk coordinates so unrelated code never appears contiguous.
         changes = unified_diff(a.src.read_text().splitlines(), b.src.read_text().splitlines(), n=0, lineterm="")
         code = []
@@ -550,7 +561,12 @@ def render(n, root):
         if combos:
             page += ["", *combinations(c, combos, track, lesson)]
     target = NEXT.get(n)
-    if target in trials.BATCH:
+    if (n, target) == SWITCH:
+        step = dense.mainline_edge(n, target)
+        page += ["", f"**下一版** [mma_prepacked](mma_prepacked.md) 相对本版的配对加速比为 {step.speed:.3f}x, "
+                 f"节时 {step.g:+.5%}, 新输入复测 {step.fresh['G']}. "
+                 "这是实现切换, 未通过性能准入. [配对证据](../../experiments/report/mainline/mma_prepacked.md)."]
+    elif target in trials.BATCH:
         transition = trials.Step(c, Capture(directory, track, target))
         page += ["", f"**保留路线** 下一步为 [{name_of(target)}]({name_of(target)}.md), "
                  f"以本版为基线节时 {transition.g:+.5%}, 加速 {transition.speed:.3f}x. "
@@ -576,18 +592,20 @@ def render(n, root):
         record[4:4] = ["## 当前路线", "", *previous.evidence()]
     if target in trials.BATCH:
         record += ["## 下一步实测", "", *transition.evidence()]
+    if (n, target) == SWITCH:
+        record += ["", "## 下一版实现切换", "", "[独立配对与复现](mma_prepacked.md)", "", *step.evidence()]
     save(RECORDS / f"{name_of(n)}.md", record[:-1] if not record[-1] else record)
     save(PAGES[n], page)
 
 
 def write_indexes(root):
-    """The two reading starts have no cross-batch speed ratio."""
+    """Every adjacent pair has its own same-run comparison, including the implementation switch."""
     refs = verify_route(catalog=True)
     simple = ["# FP16 GEMM", "", "| Kernel | 上一版 (基线) | 配对加速比 |", "|---|---|---:|"]
     pages = ["# FP16 GEMM / 4096x8192x8192 / 主线", "",
              "H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只计 GEMM 和内部归约, 不计权重预排. "
-             "LeetCUDA 与 Humming 使用不同的实现和权重布局, 分开起算.", "",
-             "每行只与本段上一版配对. G 为正逆序各自节时率的均值, 加速比为 1 / (1 - G). "
+             "唯一的起点为 thread_tile_4x8. 17 个相邻比较中, 16 步通过性能准入, 1 步为保留的实现切换.", "",
+             "每行只与上一版配对. G 为正逆序各自节时率的均值, 加速比为 1 / (1 - G). "
              "耗时取该版本采集时两序 14 批合并中位数, 跨批展示值不能直接相除. 复测使用重编译和新输入.", "",
              "| 报告与源码 | 基线 | 本步技术 | us | 耗时占基线 | 加速比 | G | 复测 G | 点数 |",
              "|---|---|---|---:|---:|---:|---:|---:|---:|"]
@@ -596,7 +614,7 @@ def write_indexes(root):
              "[源码校验](../../../tools/audit_route.py) / [初筛复测](../mainline/validation.md) / [历史消融与编译限制](history.md) / [批均值与计数](measurements.json)", "",
              "按能独立改变的变量计数. 同一技术在 A 和 B 上分别计, 同名预取也分开计. 线程分块改变后随之调整 CTA 覆盖范围, "
              "warp 分块改变后按固定 CTA 面积调整线程数. 地址配对, 指令所需的布局与同步随实现一起改变. "
-             "每一行都从两份源码提取特征, 再与 kernel-opt-handbook 条目核对.", "",
+             "优化步从两份源码提取特征, 再与 kernel-opt-handbook 条目核对. 实现切换不计优化点.", "",
              "| 基线 | 实现 | 点数 | 变量与手册 |", "|---|---|---:|---|"]
     for n, src in MAINLINE.items():
         row, parent = STEPS[n], ROUTE_BASE[n]
@@ -605,11 +623,13 @@ def write_indexes(root):
         baseline = base = "起点"
         speed = pct = gain = fresh = "-"
         if parent != "-":
-            pair = (dense.Edge(parent, n) if track == "humming" else
+            pair = (dense.mainline_edge(parent, n) if track == "humming" else
                     trials.Step(Capture(root / track, track, parent), cap)
                     if n in trials.BATCH else route_pair(root / track, track, cap))
             if pair.a.name != parent:
                 raise ValueError(f"wrong baseline for {n}")
+            if (parent, n) == SWITCH:
+                cap = pair.b
             base = name_of(parent)
             baseline = f"[{base}]({base}.md)"
             pct, speed, gain = f"{1-pair.g:.2%}", f"{pair.speed:.3f}x", f"{pair.g:+.5%}"
@@ -617,13 +637,20 @@ def write_indexes(root):
         points = row["points"]
         tags = [f"{key} [{tag}]({relpath(refs[tag], trials.STEP_DIR)})"
                 for key, tag in zip(points, row["strategies"], strict=True)]
-        steps.append(f"| {base} | [{name}]({relpath(src, trials.STEP_DIR)}) | {len(points)} | {' + '.join(tags) or '-'} |")
+        count = str(len(points))
+        if (parent, n) == SWITCH:
+            count = "-"
+            tags = ["[实现切换, 未过线](../mainline/mma_prepacked.md)"]
+        steps.append(f"| {base} | [{name}]({relpath(src, trials.STEP_DIR)}) | {count} | {' + '.join(tags) or '-'} |")
         simple.append(f"| [{name}]({src.name}) / [报告](report/{name}.md) | {base} | {speed} |")
         pages.append(f"| [{name}]({name}.md) / [代码](../{src.name}) | {baseline} | {LESSONS[n]['title']} | "
-                     f"{cap.us:.1f} | {pct} | {speed} | {gain} | {fresh} | {len(points)} |")
-    simple += ["", "[计时口径](report/README.md) / [优化点核验](../experiments/report/steps/README.md)"]
+                     f"{cap.us:.1f} | {pct} | {speed} | {gain} | {fresh} | {count} |")
+    simple += ["", "[next_a 到 mma_prepacked](report/mma_prepacked.md) 是实现切换, 实测回退, 未通过性能准入.", "",
+               "[计时口径](report/README.md) / [优化点核验](../experiments/report/steps/README.md)"]
     save(ROUTE.parent.parent / "README.md", simple)
-    steps += ["", "## 两处拆分", "",
+    steps += ["", "## next_a 到 mma_prepacked", "",
+              "两版同卡配对, 实现切换未通过性能准入. [输入、计时范围及证据](../mainline/mma_prepacked.md).", "",
+              *dense.mainline_edge(*SWITCH).evidence(), "## 两处拆分", "",
               "- pad_b 后先只异步搬运 A, 再让 B 用转置矩阵加载. 其后仅改 A 的 XOR 回退, 仅改 B 异步节时 0.638%, "
               "两者合用才通过. [单项与消融](../../../mainline/report/matrix_b_async_a.md).",
               "- consumer_unroll 后沿用 [c01_no_grid](../controls/c01_no_grid.md) 的计算代码, 同时切换 CTA, warp 和 WGMMA SS. "
@@ -643,7 +670,7 @@ def write_indexes(root):
         if n in trials.BATCH:
             t = STEPS[n]["batch"]
             steps += trials.Step(Capture(root / t, t, ROUTE_BASE[n]), Capture(root / t, t, n)).evidence()
-    steps[2:2] = ["Humming 段使用[单文件版计时与复测](../standalone/README.md). 下方方形分支的 0.63570% 只对应旧模板版.", ""]
+    steps[2:2] = ["除单独配对的实现切换外, Humming 优化步使用[单文件版计时与复测](../standalone/README.md). 下方方形分支的 0.63570% 只对应旧模板版.", ""]
     save(trials.STEP_DIR / "README.md", steps[:-1])
     records = ["# FP16 主线实验记录", "", "[阅读路线](../../../mainline/report/README.md) / [实验索引](../../README.md) / "
                "[独立复测](validation.md) / [新输入配对摘要](fresh.tsv)", "",
@@ -653,7 +680,7 @@ def write_indexes(root):
                "|---|---|---|---|---|---:|---:|---|"]
     history = ["# FP16 原始实验顺序", "", "[现行主线](../../../mainline/report/README.md) / [独立复测](../mainline/validation.md) / [实验索引](../../MAINLINE.md)", "",
                "10 个中间版保留源码, 采样 ID 与原始单步报告. 每版按最近的保留基线重新筛选. "
-               "表中保留基线为分步前的初筛基线. 原始 G 仅对应直接基线. 17 切换实现后重新起算. 所有 G 都是配对节时, 正值表示加速.", "",
+               "表中保留基线为分步前的初筛基线. 原始 G 仅对应直接基线. 当时第 17 版缺少相邻配对, 现已[补测 next_a 到 mma_prepacked](../mainline/mma_prepacked.md). 所有 G 都是配对节时, 正值表示加速.", "",
                "| 报告 / 源码 | ID | 原始直接基线 | 原始 G | 保留基线 | 重配 G | 新输入 G | 去向 | 证据 |",
                "|---|---|---|---:|---|---:|---:|---|"]
     def link(k):
@@ -674,6 +701,8 @@ def write_indexes(root):
             fresh = pair.fresh["G"]
             original = gain if direct == parent else f"{Pair(directory, Capture(directory, track, direct), cap).g:+.5%}"
             status = "保留" if n in MAINLINE else ("归档, 复测未过线" if pair.passed else "归档, 历史未过线")
+        if n == SWITCH[1]:
+            status = "历史批首, [现行配对](../mainline/mma_prepacked.md)"
         records.append(f"| [{name}]({name}.md) | {n} | {direct} | {parent} | {batch} | {gain} | {fresh} | {status} |")
         history.append(f"| {link(n)} / [代码]({relpath(src, ARCHIVED)}) | {n} | {link(direct)} | {original} | "
                        f"{link(parent)} | {gain} | {fresh} | {status} | [配对](../mainline/{name}.md) |")
@@ -687,7 +716,7 @@ def write_indexes(root):
     pages += ["", "[变量核验和补测](../../experiments/report/steps/README.md) / "
               "[初筛复测](../../experiments/report/mainline/validation.md) / [原始顺序](../../experiments/report/intermediate/README.md) / "
               "[逐版证据](../../experiments/report/mainline/README.md) / [复现](../../README.md#复测) / [指标定义](metrics.md)"]
-    pages[2:2] = ["Humming 路线使用[独立 CUDA 版实测](../../experiments/report/standalone/README.md). 模板版初筛另存.", ""]
+    pages[2:2] = ["[next_a 到 mma_prepacked](../../experiments/report/mainline/mma_prepacked.md) 在同一卡上单独配对. 后续 Humming 实现使用[独立 CUDA 版实测](../../experiments/report/standalone/README.md). 模板版初筛另存.", ""]
     for index in (records, history):
         index[2:2] = ["**历史口径** 前 25 行为改写前的筛选, Humming 源码和报告链接指向[独立 CUDA 版](../standalone/README.md). "
                       "旧版代码与报告完整保存在该说明的 before 目录.", ""]

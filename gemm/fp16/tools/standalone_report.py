@@ -8,7 +8,7 @@ from statistics import median
 from check import ADMISSION, CASES, TAGS
 from experiment_metadata import header
 from kda_details import LABELS as PRESET
-from lineage import BASE, HISTORY, MAINLINE, PLAN, ROUTE_BASE, inventory, path_for
+from lineage import SWITCH, BASE, HISTORY, MAINLINE, PLAN, ROUTE_BASE, inventory, path_for
 from report import FIELDS, INDEX, PAGES, UPSTREAM, save, save_index, value
 from standalone import kernel_name, verify_source, verify_sources
 
@@ -46,14 +46,14 @@ def capture(n):
     return c
 
 
-def evaluate(batch, x, y):
-    order = DATA["order"][batch]
+def evaluate(batch, x, y, data=DATA):
+    order = data["order"][batch]
     if order.index(x) >= order.index(y):
         raise ValueError(f"unexpected pair order in {batch}: {x} -> {y}")
     cases = {}
     for case in CASES:
         def times(n, tag):
-            samples = ROWS[n]["runs"][batch][tag][case]
+            samples = data["entries"][n]["runs"][batch][tag][case]
             if len(samples["ms"]) != 7 or samples["rel"] > (0 if case == "integer" else .02):
                 raise ValueError(f"{n}: invalid samples")
             return [Decimal(str(v)) * 1000 for v in samples["ms"]]
@@ -212,6 +212,13 @@ COMBOS = [
 ]
 
 
+def mainline_edge(x, y):
+    if (x, y) == SWITCH:
+        from transition import Switch
+        return Switch()
+    return Edge(x, y)
+
+
 def render(n):
     from mainline_lessons import LESSONS, CANDIDATES, WGMMA_OPTION
     from mainline_report import NEXT, RECORDS, details, performance, delta, name_of
@@ -219,11 +226,18 @@ def render(n):
     folder = PAGES[n].parent
     plan = PLAN["humming"]
     parent = ROUTE_BASE[n] if n in MAINLINE else plan[n]["parent"]
-    previous = Edge(parent, n) if parent != "-" else None
+    previous = mainline_edge(parent, n) if parent != "-" else None
+    switch = (parent, n) == SWITCH
+    if switch:
+        c = previous.b
     lesson = LESSONS[n]
     page = performance(c, lesson, previous, "humming")
     info = f"[独立 CUDA 版]({relpath(DIRECTORY / 'README.md', folder)})重新编译并采样. "
-    if previous:
+    if switch:
+        info = (f"**实现切换** 以 `next_a` 为基线, 同卡实测节时 {previous.g:+.5%}, 新输入复测 {previous.fresh['G']}. "
+                "小整数保护组也回退. 仅计 GEMM, 不计 B 预排. 本步不计入单项或协同优化. "
+                "[正逆序和 A/A](../../experiments/report/mainline/mma_prepacked.md).")
+    elif previous:
         info += f"本步节时 {previous.g:+.5%}. "
         if previous.fresh:
             info += f"新输入独立复测节时 {previous.fresh['G']}, 通过."
@@ -234,6 +248,10 @@ def render(n):
     page[6:6] = [info.rstrip(), ""]
     if previous:
         page += ["", *delta(previous, lesson)]
+    if switch:
+        page += ["", "**计时范围** 上表两版耗时和吞吐来自本次同卡配对, NCU 复用各自指令编码一致的归档. "
+                 "下方候选和下一步均使用独立版 cp 批次, 该批本版耗时 "
+                 f"{capture(n).us:.1f} us. 各步 G 只在本步同批计算."]
     children = [k for k, row in plan.items() if row["parent"] == n and k != "c02_no_wide"]
     if n == "wgmma_wide":
         children = ["m07_ss"]
@@ -287,7 +305,18 @@ def render(n):
     save(PAGES[n], page)
     lines = [f"# {name_of(n)} / 单文件复测", "", f"[报告]({relpath(PAGES[n], RECORDS)}) / [源码]({relpath(c.src, RECORDS)})",
              "", *proof(c)]
-    for pair in ([previous] if previous else []) + pairs:
+    if switch:
+        lines[4:4] = [
+            "## 相邻版本实测", "",
+            "[计时原始批均值](transition.json) / [复测脚本](../../../tools/transition.sh) / [校验与复算](../../../tools/transition.py)", "",
+            "两版均为交付源码, H20-3e 同一张卡, CUDA 12.8.93. primary 用原种子 0x12345678 和 0x9abcdef0, "
+            "confirm 仅替换为 0x51ab03f7 和 0xc26ed941 后重编. 两轮均核对整数逐项相等、随机相对 L2 不超过 0.02. "
+            "不含输入生成、B 预排、参考和校验. 每序预热 5 次, 7 批各 3 次. 每版另跑两序 A/A, "
+            "取两版各自 A/A 中位数之比偏离 1 的最大值为 N.", "",
+            "每版原输入与新输入的目标指令分别与其 NCU 归档一致. 下方 cp 批仅用于后续候选和下一步比较. "
+            "原始日志见 `codex-output/fp16-transition-KmSwZZ2P/timing/{primary,confirm}/`.", "",
+            *previous.evidence(), "## 独立版采样与后续比较", ""]
+    for pair in ([previous] if previous and not switch else []) + pairs:
         lines += pair.evidence()
     lines += ["[原始筛选与复测](validation.md)仅对应改写前的模板版. 完整历史报告和代码见单文件采样说明中的 before 目录."]
     save(record, lines)

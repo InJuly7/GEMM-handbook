@@ -2,6 +2,27 @@
 
 [报告](../../../mainline/report/mma_prepacked.md) / [源码](../../../mainline/mma_prepacked.cu)
 
+## 相邻版本实测
+
+[计时原始批均值](transition.json) / [复测脚本](../../../tools/transition.sh) / [校验与复算](../../../tools/transition.py)
+
+两版均为交付源码, H20-3e 同一张卡, CUDA 12.8.93. primary 用原种子 0x12345678 和 0x9abcdef0, confirm 仅替换为 0x51ab03f7 和 0xc26ed941 后重编. 两轮均核对整数逐项相等、随机相对 L2 不超过 0.02. 不含输入生成、B 预排、参考和校验. 每序预热 5 次, 7 批各 3 次. 每版另跑两序 A/A, 取两版各自 A/A 中位数之比偏离 1 的最大值为 N.
+
+每版原输入与新输入的目标指令分别与其 NCU 归档一致. 下方 cp 批仅用于后续候选和下一步比较. 原始日志见 `codex-output/fp16-transition-KmSwZZ2P/timing/{primary,confirm}/`.
+
+### next_a -> mma_prepacked
+
+实现切换, 未通过性能准入. 配对加速比 0.8504x.
+
+| 批次 | 输入 | 正序基线 / 候选 us | 逆序基线 / 候选 us | 正序 / 逆序节时 | G | N | 主测门槛 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| primary | uniform | 6015.787 / 7073.952 | 6013.899 / 7071.968 | -17.58980% / -17.59373% | -17.59176% | 0.20156% | 1.00000% |
+| primary | integer | 6012.960 / 7074.816 | 6012.682 / 7071.872 | -17.65946% / -17.61593% | -17.63769% | 0.06714% | - |
+| confirm | uniform | 6015.392 / 7076.981 | 6014.603 / 7071.701 | -17.64788% / -17.57552% | -17.61170% | 0.08093% | 1.00000% |
+| confirm | integer | 6012.501 / 7067.883 | 6011.744 / 7073.621 | -17.55313% / -17.66338% | -17.60825% | 0.00532% | - |
+
+## 独立版采样与后续比较
+
 [单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_mma_prepacked`, 采集 ID `m00_base`, 计时 `cp`, NCU `ncu0/m00_base.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667 FLOP/SM/周期.
 
 目标函数静态 SASS 为 HMMA ×32、LDGDEPBAR ×3、LDGSTS ×9、LDSM ×24、STG ×8.

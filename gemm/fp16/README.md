@@ -8,12 +8,12 @@
 
 | 类别 | 逐版报告 | .cu 构成 | 验收范围 |
 |---|---|---|---:|
-| [FP16 主线](mainline/README.md) | [从 SIMT 到 Stream-K](mainline/report/README.md) | 18 版, 2 个起点, 按独立复测判定 | 16 / 16 |
+| [FP16 主线](mainline/README.md) | [从 SIMT 到 Stream-K](mainline/report/README.md) | 18 版, 唯一起点 thread_tile_4x8 | 17 步中 16 步通过准入 |
 | [归档中间版](experiments/src/intermediate/) | [原始顺序与取舍](experiments/report/intermediate/README.md) | 10 版, 保留编号与原始直接基线 | 保留原始顺序 |
 | [独立消融](experiments/src/controls/) | [逐项对照](experiments/report/controls/README.md) | 21 个对照 | 逐项记录 |
 | [原版还原](experiments/src/restore/) | [还原路径与分支](experiments/report/restore/README.md) | 70 版，含两个起点和一个原版参照 | 按直接基线复测 |
 
-mma_prepacked 切换实现, 改用连续 N x K 权重, 预排在计时外. 两条路线独立起算. 旧版 [18 份报告](experiments/report/legacy/reports.md) 留作历史记录。
+[next_a](mainline/report/next_a.md) → [mma_prepacked](mainline/report/mma_prepacked.md) → [consumer_unroll](mainline/report/consumer_unroll.md) 连续比较. 中间这次实现切换改用连续 N x K 权重, B 预排在计时外. 相对 next_a 的[同卡配对](experiments/report/mainline/mma_prepacked.md)为 **0.850x**, 耗时增加 17.59%, 换输入复测增加 17.61%. 保留这一步展示切换代价, 不计入通过性能准入的优化. 旧版 [18 份报告](experiments/report/legacy/reports.md) 留作历史记录。
 
 ## 关键结果
 
@@ -28,7 +28,7 @@ H20-3e，78 SM。M、N、K 顺序固定。表中时间是正序与逆序共 14 �
 | [Humming 原版配置实验](experiments/report/restore/h12_stream.md) | 3.9152 | 3.9370 | 139.64 |
 | [Humming 方形调优实验](experiments/report/restore/s04_wait.md) | 3.9089 | 3.9287 | 139.94 |
 
-[主线](mainline/report/README.md)每步只对同段上一版配对. [逐步核验](experiments/report/steps/README.md)共 12 个单项, 4 个两至三项组合. pad_b 后先异步搬运 A, 再用转置矩阵加载 B, 最后协同调整 A 布局与 B 搬运. Humming 在 consumer_unroll 后先切换分块和矩阵指令, 再单测常驻调度和 Stream-K. [初筛](experiments/report/mainline/validation.md)保留拆分前的原始配对. Humming 路线和对照全部采用[单文件版实测](experiments/report/standalone/README.md).
+[主线](mainline/report/README.md)每步只对上一版配对. [逐步核验](experiments/report/steps/README.md)共 12 个单项, 4 个两至三项组合和 1 次实现切换. pad_b 后先异步搬运 A, 再用转置矩阵加载 B, 最后协同调整 A 布局与 B 搬运. Humming 在 consumer_unroll 后先切换分块和矩阵指令, 再单测常驻调度和 Stream-K. [初筛](experiments/report/mainline/validation.md)保留拆分前的原始配对. Humming 路线和对照全部采用[单文件版实测](experiments/report/standalone/README.md).
 
 **以下为 LeetCUDA 和 Humming 原版还原实验。** 以下降幅都相对各自的直接父版，依次为正序和逆序。跨版本的降幅不能直接相加。
 
@@ -91,6 +91,14 @@ python3 -B gemm/fp16/tools/check.py mainline --timing-only --out "$OUT"
 
 计时检查在 `$OUT/mainline` 生成逐步 JSON 和日志. 默认代码使用固定种子, 重新运行只复核原输入. 新输入的重编译和交叉验证见[初筛](experiments/report/mainline/validation.md)和[分步复测](experiments/report/steps/README.md). 复测历史版本用对应的 `leet` 或 `humming` 批次, 例如仅测 12 用 `PROFILE=0 bash gemm/fp16/tools/run.sh leet gemm/fp16/experiments/src/intermediate/12_async_b.cu`.
 
+**只复测 next_a 到 mma_prepacked** 在同一张空闲卡上测交付源码和仅替换两枚输入种子的副本. 每组都运行正逆序和 A/A, 校验输出、GPU、运行顺序、源码和目标指令. 结果写入新的 `$OUT/transition.json`, 与手册签名快照隔离.
+
+```bash
+export OUT="codex-output/fp16-transition-$(date +%s)"
+CUDA_VISIBLE_DEVICES=0 bash gemm/fp16/tools/transition.sh
+python3 -B gemm/fp16/tools/transition.py "$OUT"
+```
+
 **当前主线 18 版** 采集 NCU 需性能计数器权限和 [KDA](https://github.com/InJuly7/kda) 和 [kernel-opt-handbook](https://github.com/InJuly7/kernel-opt-handbook)，分别位于 `third-party/kda` 和 `third-party/kernel-opt-handbook`. 将 NCU 的 extras/python 放在 PYTHONPATH 中. 另开输出目录. 新采集只生成实测摘要, 不覆盖手册或替代新输入复测.
 
 ```bash
@@ -111,7 +119,7 @@ bash gemm/fp16/tools/analyze.sh all
 python3 -B gemm/fp16/tools/report.py --out "$OUT"
 ```
 
-**历史复算** 在仓库根目录使用完整的 `codex-output/fp16` 归档和[分步采集](experiments/report/steps/measurements.json), Humming 当前实现改用[单文件快照](experiments/report/standalone/measurements.json). [配对记录](experiments/report/mainline/README.md)保留批次, 计时与现行门槛判定. 下面的命令依次重建单页和对应记录, 路线, 原始顺序与配对索引, 或全部归档报告. 生成前核对原始计时与 KDA 数据签名. thread_tile_4x8 和 mma_prepacked 分别起算. `--page 12` 只重建归档中间版及对应记录.
+**历史复算** [实现切换的同卡样本](experiments/report/mainline/transition.json)单独保存, 与旧批次分开复算. 在仓库根目录使用完整的 `codex-output/fp16` 归档和[分步采集](experiments/report/steps/measurements.json), Humming 当前实现改用[单文件快照](experiments/report/standalone/measurements.json). [配对记录](experiments/report/mainline/README.md)保留批次, 计时与现行门槛判定. 下面的命令依次重建单页和对应记录, 路线, 原始顺序与配对索引, 或全部归档报告. 生成前核对原始计时与 KDA 数据签名. thread_tile_4x8 和 mma_prepacked 分别起算. `--page 12` 只重建归档中间版及对应记录.
 
 ```sh
 python3 -B gemm/fp16/tools/report.py --page vector_b

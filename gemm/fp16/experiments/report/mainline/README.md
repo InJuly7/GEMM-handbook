@@ -24,7 +24,7 @@
 | [14_slots](14_slots.md) | p13_slots | p12_async_a | p12_async_a | finalL | -3.13571% | -3.23824% | 归档, 历史未过线 |
 | [15_pingpong](15_pingpong.md) | p14_pingpong | p13_slots | p12_async_a | finalL | -2.69258% | -2.68578% | 归档, 历史未过线 |
 | [next_a](next_a.md) | p15_next_a | p14_pingpong | p12_async_a | finalL | +5.29115% | +5.28996% | 保留 |
-| [mma_prepacked](mma_prepacked.md) | m00_base | - | - | humming | - | - | 起点 |
+| [mma_prepacked](mma_prepacked.md) | m00_base | - | - | humming | - | - | 历史批首, [现行配对](../mainline/mma_prepacked.md) |
 | [18_flat_b](18_flat_b.md) | m01_flat | m00_base | m00_base | humming | +0.84882% | +0.72788% | 归档, 历史未过线 |
 | [19_three_stages](19_three_stages.md) | m02_ring | m01_flat | m00_base | humming | +0.81772% | +0.72753% | 归档, 历史未过线 |
 | [consumer_unroll](consumer_unroll.md) | m03_unroll | m02_ring | m00_base | humming | +2.54745% | +2.46143% | 保留 |

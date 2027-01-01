@@ -2,7 +2,7 @@
 
 **6013.9 us / 耗时为基线的 94.71% / 加速 1.056x** 双槽让下一块搬运与当前块计算重叠, 换槽后先取 A 首片. 共享内存翻倍, 驻留率降低.
 
-[场景路线](README.md) / [上一版](dual_async.md) / [本版源码](../next_a.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](README.md) / [上一版](dual_async.md) / [下一版](mma_prepacked.md) / [本版源码](../next_a.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
 
 **整步比较** 与保留基线 `dual_async` 同批重配, 节时 +5.291%. 新输入[独立复测](../../experiments/report/mainline/validation.md)节时 +5.28996%, 通过. 源码头仍指向[原始直接基线 15_pingpong](../../experiments/report/intermediate/15_pingpong.md). 各项改动共同计时, 不能把整步收益归给最后一项.
 
@@ -176,7 +176,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | D | [q10_stripe](../../experiments/src/controls/q10_stripe.cu) | 6009.2 | 1.000x | +0.039% | 主测收益不足 |
 | E | [q11_scalar_b](../../experiments/src/controls/q11_scalar_b.cu) | 6527.7 | 0.921x | -8.558% | 有回退 |
 
-**选择** 五项均未达标. D 改善缓存复用却几乎没有节时. mma_prepacked 切换实现和 B 布局, 在新批次重新起算.
+**选择** 五项均未达标. D 改善缓存复用却几乎没有节时. 下一版切换实现和 B 布局, 另做同卡配对.
 
 ## 3. 协同优化
 
@@ -206,6 +206,8 @@ F 为将稳态等待放宽到 wait_group 1. 双槽只有一个待完成的组, �
 | B+F | [q08_wait1](../../experiments/src/controls/q08_wait1.cu) | 6331.6 | 0.950x | -5.289% | 有回退 |
 
 **选择** 无过线组合.
+
+**下一版** [mma_prepacked](mma_prepacked.md) 相对本版的配对加速比为 0.850x, 节时 -17.59176%, 新输入复测 -17.61170%. 这是实现切换, 未通过性能准入. [配对证据](../../experiments/report/mainline/mma_prepacked.md).
 
 ## 4. NCU 详细指标
 

@@ -1,10 +1,10 @@
 # FP16 GEMM / 4096x8192x8192 / 主线
 
-Humming 路线使用[独立 CUDA 版实测](../../experiments/report/standalone/README.md). 模板版初筛另存.
+[next_a 到 mma_prepacked](../../experiments/report/mainline/mma_prepacked.md) 在同一卡上单独配对. 后续 Humming 实现使用[独立 CUDA 版实测](../../experiments/report/standalone/README.md). 模板版初筛另存.
 
-H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只计 GEMM 和内部归约, 不计权重预排. LeetCUDA 与 Humming 使用不同的实现和权重布局, 分开起算.
+H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只计 GEMM 和内部归约, 不计权重预排. 唯一的起点为 thread_tile_4x8. 17 个相邻比较中, 16 步通过性能准入, 1 步为保留的实现切换.
 
-每行只与本段上一版配对. G 为正逆序各自节时率的均值, 加速比为 1 / (1 - G). 耗时取该版本采集时两序 14 批合并中位数, 跨批展示值不能直接相除. 复测使用重编译和新输入.
+每行只与上一版配对. G 为正逆序各自节时率的均值, 加速比为 1 / (1 - G). 耗时取该版本采集时两序 14 批合并中位数, 跨批展示值不能直接相除. 复测使用重编译和新输入.
 
 | 报告与源码 | 基线 | 本步技术 | us | 耗时占基线 | 加速比 | G | 复测 G | 点数 |
 |---|---|---|---:|---:|---:|---:|---:|---:|
@@ -21,7 +21,7 @@ H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只�
 | [matrix_b_async_a](matrix_b_async_a.md) / [代码](../matrix_b_async_a.cu) | [async_a](async_a.md) | B 转置矩阵加载 | 6522.6 | 98.63% | 1.014x | +1.37384% | +1.37301% | 1 |
 | [dual_async](dual_async.md) / [代码](../dual_async.cu) | [matrix_b_async_a](matrix_b_async_a.md) | A 的 XOR 与 B 异步搬运 | 6347.3 | 96.51% | 1.036x | +3.48991% | +3.53650% | 2 |
 | [next_a](next_a.md) / [代码](../next_a.cu) | [dual_async](dual_async.md) | 双槽重叠与 A 首片预取 | 6013.9 | 94.71% | 1.056x | +5.29115% | +5.28996% | 3 |
-| [mma_prepacked](mma_prepacked.md) / [代码](../mma_prepacked.cu) | 起点 | Humming MMA 新起点 | 7081.6 | - | - | - | - | 0 |
+| [mma_prepacked](mma_prepacked.md) / [代码](../mma_prepacked.cu) | [next_a](next_a.md) | 切换到预排 B 的 MMA (回退) | 7073.5 | 117.59% | 0.850x | -17.59176% | -17.61170% | - |
 | [consumer_unroll](consumer_unroll.md) / [代码](../consumer_unroll.cu) | [mma_prepacked](mma_prepacked.md) | B 分组预排, 三级流水与消费展开 | 5956.2 | 84.04% | 1.190x | +15.95891% | +16.25206% | 3 |
 | [wgmma_wide](wgmma_wide.md) / [代码](../wgmma_wide.cu) | [consumer_unroll](consumer_unroll.md) | 宽 CTA, 宽 warp 与 WGMMA SS | 4172.2 | 70.04% | 1.428x | +29.95645% | +29.90124% | 3 |
 | [wgmma_persistent](wgmma_persistent.md) / [代码](../wgmma_persistent.cu) | [wgmma_wide](wgmma_wide.md) | 常驻网格 | 4059.2 | 97.25% | 1.028x | +2.74693% | +2.43520% | 1 |

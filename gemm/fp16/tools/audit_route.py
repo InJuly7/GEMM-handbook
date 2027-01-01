@@ -4,7 +4,7 @@ from pathlib import Path
 
 from leet_lineage import features
 from standalone import features as humming_features, kernel_name
-from lineage import BATCHES, HISTORY, MAINLINE, NEW, PLAN, ROUTE, path_for
+from lineage import BATCHES, HISTORY, MAINLINE, NEW, PLAN, ROUTE, SWITCH, path_for
 
 HANDBOOK = Path("third-party/kernel-opt-handbook")
 
@@ -18,19 +18,26 @@ def verify_route(catalog=False):
     retained = [n for t in BATCHES for n, row in PLAN[t].items() if row["group"] == "mainline"]
     if [k for k in MAINLINE if k not in NEW] != retained:
         raise ValueError("original order or retained sources changed")
-    previous = {track: "-" for track in BATCHES}
+    previous = "-"
     seen = {"-": set()}
     for n, src in MAINLINE.items():
         spec = ROUTE[n]
         batch, base = spec["batch"], spec["base"]
         text = src.read_text()
-        if previous[batch] != base or (n in HISTORY and n not in PLAN[batch]):
-            raise ValueError(f"{n}: expected previous retained version in {batch}")
+        if previous != base or (n in HISTORY and n not in PLAN[batch]):
+            raise ValueError(f"{n}: expected previous mainline kernel {previous}")
         if src.stem[0].isdigit() or text.splitlines()[1].split()[1] != n:
             raise ValueError(f"{src}: semantic filename or capture ID mismatch")
         current = features(text) if batch == "leet" else humming_features(text)
         points = spec["points"]
-        if (not seen[base] <= current or set(points) != current - seen[base]
+        switch = (base, n) == SWITCH
+        if switch:
+            if (spec.get("kind") != "implementation-switch" or points or spec["strategies"]
+                    or current or ROUTE[base]["batch"] != "leet" or batch != "humming"):
+                raise ValueError("invalid implementation switch")
+        elif spec.get("kind") or (base != "-" and ROUTE[base]["batch"] != batch):
+            raise ValueError(f"unexpected implementation switch: {base} -> {n}")
+        elif (not seen[base] <= current or set(points) != current - seen[base]
                 or len(set(points)) != len(points) or len(points) > 3 or bool(points) != (base != "-")):
             raise ValueError(f"{base} -> {n}: invalid optimization points {current ^ seen[base]}")
         ids = [mapping[k] for k in points]
@@ -43,9 +50,9 @@ def verify_route(catalog=False):
             expected = control.read_text().replace(kernel_name(control), kernel_name(src))
             if text.splitlines()[5:] != expected.splitlines()[5:]:
                 raise ValueError("wide WGMMA differs from the measured c01 control")
-        previous[batch] = n
+        previous = n
         seen[n] = current
-    if previous != {"leet": "p15_next_a", "humming": "m08_stream"}:
+    if next(iter(MAINLINE)) != "p00_thread4" or previous != "m08_stream":
         raise ValueError("changed endpoints")
     return refs
 
@@ -55,4 +62,4 @@ if __name__ == "__main__":
     for name, src in MAINLINE.items():
         step = ROUTE[name]
         base = MAINLINE[step["base"]].stem if step["base"] != "-" else "-"
-        print(base, "->", src.stem, len(step["points"]), *step["strategies"])
+        print(base, "->", src.stem, step.get("kind", len(step["points"])), *step["strategies"])

@@ -18,8 +18,8 @@ BASE = Path("gemm/fp16")
 PLAN = json.loads((BASE / "tools/coverage.json").read_text())
 BATCHES = ("leet", "humming")
 INTERMEDIATE = BASE / "experiments/src/intermediate"
-# parent is the immutable one-change edge. The reading path compares each trial
-# with the last retained version, restarting at the first ID of each batch.
+# These are the original experimental parents and historical screening groups.
+# The current reading order and comparison baselines are exclusively in ROUTE.
 HISTORY, CAPTURE, ORIGINAL_BASE = {}, {}, {}
 for batch in BATCHES:
     baseline = "-"
@@ -34,6 +34,7 @@ for batch in BATCHES:
             baseline = n
 
 # New edges have their own IDs. Never rewrite a historical parent or measurement.
+SWITCH = ("p15_next_a", "m00_base")
 ROUTE = json.loads((BASE / "tools/route.json").read_text())
 MAINLINE = {n: HISTORY.get(n, BASE / "mainline" / (n + ".cu")) for n in ROUTE}
 ROUTE_BASE = {n: row["base"] for n, row in ROUTE.items()}

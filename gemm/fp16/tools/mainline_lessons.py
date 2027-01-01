@@ -393,7 +393,7 @@ lesson("p15_next_a", "双槽重叠与 A 首片预取",
        "read_a(0, 0)",
        {"smem": "双槽避免覆盖在用数据", "long": "提前搬运下一块", "short": "首片预取后仍有短依赖", "hm": "矩阵路径供数改善", "occupancy": "驻留率降低"},
        "三项合计节时 {gain}. 只启用双槽或再加重叠都慢于 dual_async. 关闭重叠的 q06 与改为先取 B 的 q12 见 [dual_async 的组合实测](dual_async.md).",
-       "五项均未达标. D 改善缓存复用却几乎没有节时. mma_prepacked 切换实现和 B 布局, 在新批次重新起算.",
+       "五项均未达标. D 改善缓存复用却几乎没有节时. 下一版切换实现和 B 布局, 另做同卡配对.",
        fragments=("constexpr int STAGES", "read_a(0, 0)", "load_tile(i * 32, i % STAGES)", "compute_tile((i + 1)", "CP_ASYNC_WAIT_GROUP(0)", "read_a((i + 2)", "load_tile(k, 0)", "compute_tile(0)"),
        timing="本步 G 使用 finalL (extra) 中的 dual_async 和 next_a, dual_async 的耗时列来自 cleanL. 下方对照也用 finalL, 三槽放宽等待直接对 next_a 重算.",
        dependency="F 为将稳态等待放宽到 wait_group 1. 双槽只有一个待完成的组, 直接放宽可能过早读取. 因而与 B 的三槽一起检验.",
@@ -449,10 +449,22 @@ WG = WIDE + "4 个 warp 组成一个 warpgroup, 用共享内存描述符共同�
 MMA_LOAD = " cp.async.cg 提交后等待所需的组并做 CTA 同步, 再以 ldmatrix.x4 和 x2 取 A 和 B 供 HMMA16816 使用."
 
 LESSONS["m00_base"] = dict(
-    title="Humming MMA 新起点", summary="以按列连续存放的 B 和两级流水起算. 预排成本单独排除.",
+    title="切换到预排 B 的 MMA (回退)", summary="相对 next_a 回退. 本步切换实现, 保留在阅读顺序中, 未通过性能准入.",
     work="每个 CTA 负责一个输出块. " + SQUARE + MMA_LOAD,
-    cta="128x128x32", warp="64x32x32", stages=2, anchor="", fragments=DENSE_FRAGMENTS,
-    changes={}, takeaway="")
+    cta="128x128x32", warp="64x32x32", stages=2, anchor="const unsigned src =",
+    excerpts=(
+        ("计时外预排 B", (), ("dst[n * K + k]",)),
+        ("计时内取 B", ("const half *bs =", "CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd))"),
+         ("const unsigned src =", "CP_ASYNC_CG(addr, reinterpret_cast<const int4 *>(B)")),
+        ("B 片段", ("LDMATRIX_X2_T(rb",), ("LDMATRIX_X2(b[j]",)),
+        ("输出", ("*reinterpret_cast<uint32_t *>(C + offset)",), ("half2 factor = weights", "*dest = val;"))),
+    changes={"readsec": "B 改为按列连续存放, 相邻 lane 跨列取数",
+             "ca": "原先两路 cp.async.ca 允许经过 L1", "cg": "本版用 cp.async.cg 绕过 L1",
+             "smem": "两级流水之外增加独立写回区和通道系数区",
+             "long": "长依赖等待在全部 PC 样本中的占比上升", "hm": "整核 HMMA 利用率下降"},
+    takeaway="整步节时 {gain}. B 从行主序 [K,N] 改成预排 [N,K], 读取同一 K8 的相邻列相隔 16 KiB. "
+             "B 从转置片段加载转为普通 x2, 写回从直接存储改为经过共享内存和单位通道缩放. "
+             "读扇区与长依赖同时增加, 与取数压力上升一致. 多处实现同时变化, 不能把回退归给其中某一项.")
 
 LESSONS["m01_flat"] = dict(
     title="B 按 K8 分组", summary="预排与读址同时切换, 每个线程仍读 16 B.",

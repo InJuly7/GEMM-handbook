@@ -6,7 +6,7 @@ from lineage import MAINLINE, PLAN, ROUTE_BASE, inventory
 from mainline_report import details
 from report import PAGES, ROUTE
 from standalone import kernel_name, verify_product, verify_source, verify_sources
-from standalone_report import DIRECTORY, ROWS, Edge, capture, read_snapshot
+from standalone_report import DIRECTORY, ROWS, Edge, capture, mainline_edge, read_snapshot
 from test_kda_details import table
 
 
@@ -22,7 +22,10 @@ class StandaloneTest(TestCase):
                 self.assertNotEqual(row["sass"], row["old_sass"])
                 self.assertEqual(len(table(n)), 123)
                 self.assertEqual(sum("N/A" in r for r in table(n)), 5)
-                self.assertIn(f"{cap.us:.1f} us", PAGES[n].read_text())
+                page = PAGES[n].read_text()
+                self.assertIn(f"{cap.us:.1f} us", page)
+                if n == "m00_base":
+                    self.assertIn(f"{mainline_edge(ROUTE_BASE[n], n).b.us:.1f} us", page.splitlines()[2])
 
     def test_direct_pairs_and_retained_confirmations(self):
         for track in ("humming", "experiments"):
@@ -34,7 +37,7 @@ class StandaloneTest(TestCase):
             parent = ROUTE_BASE[n]
             if parent == "-":
                 continue
-            edge = Edge(parent, n)
+            edge = mainline_edge(parent, n)
             line, = (s for s in rows if f"]({MAINLINE[n].name})" in s)
             self.assertIn(f"{edge.speed:.3f}x", line)
             self.assertIn(edge.fresh["G"], PAGES[n].read_text())

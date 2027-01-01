@@ -1,10 +1,10 @@
 # FP16 主线逐步核验
 
-Humming 段使用[单文件版计时与复测](../standalone/README.md). 下方方形分支的 0.63570% 只对应旧模板版.
+除单独配对的实现切换外, Humming 优化步使用[单文件版计时与复测](../standalone/README.md). 下方方形分支的 0.63570% 只对应旧模板版.
 
 [主线](../../../mainline/README.md) / [顺序与变量](../../../tools/route.json) / [源码校验](../../../tools/audit_route.py) / [初筛复测](../mainline/validation.md) / [历史消融与编译限制](history.md) / [批均值与计数](measurements.json)
 
-按能独立改变的变量计数. 同一技术在 A 和 B 上分别计, 同名预取也分开计. 线程分块改变后随之调整 CTA 覆盖范围, warp 分块改变后按固定 CTA 面积调整线程数. 地址配对, 指令所需的布局与同步随实现一起改变. 每一行都从两份源码提取特征, 再与 kernel-opt-handbook 条目核对.
+按能独立改变的变量计数. 同一技术在 A 和 B 上分别计, 同名预取也分开计. 线程分块改变后随之调整 CTA 覆盖范围, warp 分块改变后按固定 CTA 面积调整线程数. 地址配对, 指令所需的布局与同步随实现一起改变. 优化步从两份源码提取特征, 再与 kernel-opt-handbook 条目核对. 实现切换不计优化点.
 
 | 基线 | 实现 | 点数 | 变量与手册 |
 |---|---|---:|---|
@@ -21,11 +21,26 @@ Humming 段使用[单文件版计时与复测](../standalone/README.md). 下方�
 | async_a | [matrix_b_async_a](../../../mainline/matrix_b_async_a.cu) | 1 | ld-b [matrix-fragment-load](../../../../../third-party/kernel-opt-handbook/kernels/architecture/matrix_fragment_load.cu) |
 | matrix_b_async_a | [dual_async](../../../mainline/dual_async.cu) | 2 | xor-a [smem-swizzle](../../../../../third-party/kernel-opt-handbook/kernels/memory/smem_swizzle.cu) + async-b [async-copy](../../../../../third-party/kernel-opt-handbook/kernels/pipeline/async_copy.cu) |
 | dual_async | [next_a](../../../mainline/next_a.cu) | 3 | slots2 [smem-double-buffer](../../../../../third-party/kernel-opt-handbook/kernels/pipeline/smem_double_buffer.cu) + lookahead [software-prefetch](../../../../../third-party/kernel-opt-handbook/kernels/pipeline/software_prefetch.cu) + next-a [software-prefetch](../../../../../third-party/kernel-opt-handbook/kernels/pipeline/software_prefetch.cu) |
-| 起点 | [mma_prepacked](../../../mainline/mma_prepacked.cu) | 0 | - |
+| next_a | [mma_prepacked](../../../mainline/mma_prepacked.cu) | - | [实现切换, 未过线](../mainline/mma_prepacked.md) |
 | mma_prepacked | [consumer_unroll](../../../mainline/consumer_unroll.cu) | 3 | flat-b [layout-transform](../../../../../third-party/kernel-opt-handbook/kernels/memory/layout_transform.cu) + stages [multistage-pipeline](../../../../../third-party/kernel-opt-handbook/kernels/pipeline/multistage_pipeline.cu) + unroll-consumer [loop-unroll](../../../../../third-party/kernel-opt-handbook/kernels/instruction/loop_unroll.cu) |
 | consumer_unroll | [wgmma_wide](../../../mainline/wgmma_wide.cu) | 3 | cta [cta-tiling](../../../../../third-party/kernel-opt-handbook/kernels/parallel/cta_tiling.cu) + warp [warp-mma-tiling](../../../../../third-party/kernel-opt-handbook/kernels/parallel/warp_mma_tiling.cu) + ss [tensor-core-dispatch](../../../../../third-party/kernel-opt-handbook/kernels/architecture/tensor_core_dispatch.cu) |
 | wgmma_wide | [wgmma_persistent](../../../mainline/wgmma_persistent.cu) | 1 | persistent [persistent-scheduling](../../../../../third-party/kernel-opt-handbook/kernels/pipeline/persistent_scheduling.cu) |
 | wgmma_persistent | [stream_k](../../../mainline/stream_k.cu) | 1 | work [work-partition](../../../../../third-party/kernel-opt-handbook/kernels/parallel/work_partition.cu) |
+
+## next_a 到 mma_prepacked
+
+两版同卡配对, 实现切换未通过性能准入. [输入、计时范围及证据](../mainline/mma_prepacked.md).
+
+### next_a -> mma_prepacked
+
+实现切换, 未通过性能准入. 配对加速比 0.8504x.
+
+| 批次 | 输入 | 正序基线 / 候选 us | 逆序基线 / 候选 us | 正序 / 逆序节时 | G | N | 主测门槛 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| primary | uniform | 6015.787 / 7073.952 | 6013.899 / 7071.968 | -17.58980% / -17.59373% | -17.59176% | 0.20156% | 1.00000% |
+| primary | integer | 6012.960 / 7074.816 | 6012.682 / 7071.872 | -17.65946% / -17.61593% | -17.63769% | 0.06714% | - |
+| confirm | uniform | 6015.392 / 7076.981 | 6014.603 / 7071.701 | -17.64788% / -17.57552% | -17.61170% | 0.08093% | 1.00000% |
+| confirm | integer | 6012.501 / 7067.883 | 6011.744 / 7073.621 | -17.55313% / -17.66338% | -17.60825% | 0.00532% | - |
 
 ## 两处拆分
 

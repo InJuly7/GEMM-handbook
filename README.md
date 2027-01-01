@@ -13,7 +13,9 @@
 
 ## FP16 稠密 GEMM
 
-[主线](gemm/fp16/mainline/README.md)分为 LeetCUDA 和 Humming 两段，分别从 SIMT 和 MMA 起步。两段各自计时，形状固定为 4096 × 8192 × 8192。[54 份单文件实现](gemm/fp16/experiments/report/standalone/README.md)可按策略名定位，编译只需 CUDA Toolkit 和标准库。
+[18 版主线](gemm/fp16/mainline/README.md)从 [thread_tile_4x8](gemm/fp16/mainline/thread_tile_4x8.cu) 一路读到 Stream-K。形状固定为 4096 × 8192 × 8192，加速比只和上一版配对。17 步中有 16 步通过性能准入。[next_a → mma_prepacked](gemm/fp16/mainline/report/mma_prepacked.md) 切换实现和 B 布局，H20 同卡实测 **0.850x**，耗时增加 17.59%，换输入复测增加 17.61%。这一步保留在阅读顺序中，计时不含 B 预排。
+
+[54 份单文件实现](gemm/fp16/experiments/report/standalone/README.md)可按策略名定位，编译只需 CUDA Toolkit 和标准库。
 
 在 H20 上运行 [Stream-K](gemm/fp16/mainline/stream_k.cu) 的示例
 

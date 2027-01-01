@@ -13,6 +13,10 @@ nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a stream_k.cu -lcublas -o bench
 
 用 Tensor Map 的版本还链接 `-lcuda`. 在 H20-3e 上用 CUDA 12.8 和驱动 580.105.08 验证. 主线沿用原有顺序, 只复核每步能否过线. 主线以外的单项初测不代表独立复测.
 
+## 主线衔接
+
+[主线](../../../mainline/README.md)只有 thread_tile_4x8 一个起点. mma_prepacked 在 cp 批中排第一, 当前主线的上一版仍为 next_a. [两版专门配对](../mainline/mma_prepacked.md)实测 0.850x, 换输入仍回退. 下表 cp 和 confirm 中的 4 个优化步以 mma_prepacked → consumer_unroll 为第一步, 不含这次实现切换.
+
 ## 来源与测量边界
 
 历史 NCU 采样中的 `audit.kernel` 保留采集时的函数名 `humming`。入口更名后，54 个单文件均在 H20 上重新编译并校验，目标指令编码与单文件采样版逐字节一致。

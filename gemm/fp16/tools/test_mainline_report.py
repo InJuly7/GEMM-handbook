@@ -92,6 +92,25 @@ class PublishedLessons(TestCase):
                 with self.assertRaisesRegex(ValueError, "independent validation changed"):
                     validation_results(path)
 
+    def test_adjacent_switch_is_measured_but_not_promoted(self):
+        from transition import Switch, read_pair
+        edge = Switch()
+        self.assertLess(edge.speed, 1)
+        self.assertFalse(edge.passed)
+        self.assertEqual(ROUTE_BASE[edge.b.name], edge.a.name)
+        self.assertEqual(ROUTE_BASE["m03_unroll"], edge.b.name)
+        self.assertIn("[下一版](mma_prepacked.md)", PAGES[edge.a.name].read_text())
+        self.assertIn("[下一版](consumer_unroll.md)", PAGES[edge.b.name].read_text())
+        for result in (edge.results, edge.confirmation):
+            for case in ("uniform", "integer"):
+                self.assertLess(result[case][2], -result[case][3])
+        record = (RECORDS / "mma_prepacked.md").read_text()
+        self.assertIn("未通过性能准入", record)
+        self.assertIn(edge.fresh["G"], record)
+        with patch("pathlib.Path.read_bytes", return_value=b"changed"):
+            with self.assertRaisesRegex(ValueError, "changed implementation-switch"):
+                read_pair()
+
     def test_historical_pass_alone_cannot_promote_12(self):
         folder = ARCHIVE / "leet"
         if not (folder / "cleanL.log").is_file():

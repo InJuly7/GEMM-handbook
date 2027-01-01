@@ -1,10 +1,10 @@
-# FP16 GEMM / 4096x8192x8192 均匀随机输入 / mma_prepacked / Humming MMA 新起点
+# FP16 GEMM / 4096x8192x8192 均匀随机输入 / mma_prepacked / 切换到预排 B 的 MMA (回退)
 
-**7081.6 us** 以按列连续存放的 B 和两级流水起算. 预排成本单独排除.
+**7073.5 us / 耗时为基线的 117.59% / 加速 0.850x** 相对 next_a 回退. 本步切换实现, 保留在阅读顺序中, 未通过性能准入.
 
-[场景路线](README.md) / [下一版](consumer_unroll.md) / [本版源码](../mma_prepacked.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](README.md) / [上一版](next_a.md) / [下一版](consumer_unroll.md) / [本版源码](../mma_prepacked.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
 
-[独立 CUDA 版](../../experiments/report/standalone/README.md)重新编译并采样.
+**实现切换** 以 `next_a` 为基线, 同卡实测节时 -17.59176%, 新输入复测 -17.61170%. 小整数保护组也回退. 仅计 GEMM, 不计 B 预排. 本步不计入单项或协同优化. [正逆序和 A/A](../../experiments/report/mainline/mma_prepacked.md).
 
 ## 1. 当前 Kernel 性能
 
@@ -33,15 +33,49 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 耗时取正逆序共 14 个批均值的合并中位数. 节时 G 为两序各自按中位数计算的节时率均值. 耗时占比为 1 - G, 加速比为 1 / (1 - G).
 
-| 指标 | 本版 | 设备峰值估算 | 本版占峰值 |
-|---|---:|---:|---:|
-| 耗时 (us) | 7081.6 | - | - |
-| 有效计算吞吐 (TFLOP/s) | 77.63 | 105.43 | 73.63% |
-| DRAM 读写带宽 (GB/s) | 483.23 | 4814.30 | 10.04% |
+| 指标 | 基线 | 本版 | 设备峰值估算 | 本版占峰值 |
+|---|---:|---:|---:|---:|
+| 耗时 (us) | 6015.3 | 7073.5 | - | - |
+| 有效计算吞吐 (TFLOP/s) | 91.39 | 77.72 | 105.43 | 73.72% |
+| DRAM 读写带宽 (GB/s) | 564.75 | 483.23 | 4814.30 | 10.04% |
 
 吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/mma_prepacked.md)估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 仅估算矩阵主数据, 忽略 scale 和工作区流量. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 5214.4 us, 访存 55.8 us, 下界 5214.4 us. 实际 DRAM 读写为最低量的 13.66 倍, 带宽仅占峰值 10.04%. 理想下界由计算决定, 实际还要检查取数和发射效率.
+
+### 本版改了什么
+
+[本版关键代码](../mma_prepacked.cu#L102)相对基线 [next_a](../next_a.cu) 的差分节选.
+
+```diff
+@@ 计时外预排 B @@
++ mma_prepacked.cu#L241  dst[n * K + k] = src[i];
+@@ 计时内取 B @@
+- next_a.cu#L43  const half *bs = B + (k + p * 16 + bk) * N + col + bn;
+- next_a.cu#L45  CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
++ mma_prepacked.cu#L102  const unsigned src = col * 1024 + k;
++ mma_prepacked.cu#L103  CP_ASYNC_CG(addr, reinterpret_cast<const int4 *>(B) + src);
+@@ B 片段 @@
+- next_a.cu#L67  LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
++ mma_prepacked.cu#L50  LDMATRIX_X2(b[j], stage + BM * 64 + (slab * BN + row) * 16);
+@@ 输出 @@
+- next_a.cu#L113  *reinterpret_cast<uint32_t *>(C + offset) = acc[i][j][0];
++ mma_prepacked.cu#L157  half2 factor = weights[col * 4 + lane % 4];
++ mma_prepacked.cu#L176  *dest = val;
+```
+
+| 关键变化 | 基线 | 本版 | 与代码的关系 |
+|---|---:|---:|---|
+| Global Load Sectors(全局读, 百万扇区) | 268.435 | 402.67 | B 改为按列连续存放, 相邻 lane 跨列取数 |
+| LDGSTS via L1(经 L1, 百万条) | 16.777 | 0 | 原先两路 cp.async.ca 允许经过 L1 |
+| LDGSTS Bypass(绕 L1, 百万条) | 0 | 16.779 | 本版用 cp.async.cg 绕过 L1 |
+| Dynamic Shared Memory(动态共享内存, KiB/CTA) | 33 | 65 | 两级流水之外增加独立写回区和通道系数区 |
+| Long Scoreboard(长依赖等待) | 1.178% | 29.016% | 长依赖等待在全部 PC 样本中的占比上升 |
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.416% | 82.598% | 整核 HMMA 利用率下降 |
+
+整步节时 -17.592%. B 从行主序 [K,N] 改成预排 [N,K], 读取同一 K8 的相邻列相隔 16 KiB. B 从转置片段加载转为普通 x2, 写回从直接存储改为经过共享内存和单位通道缩放. 读扇区与长依赖同时增加, 与取数压力上升一致. 多处实现同时变化, 不能把回退归给其中某一项.
+
+**计时范围** 上表两版耗时和吞吐来自本次同卡配对, NCU 复用各自指令编码一致的归档. 下方候选和下一步均使用独立版 cp 批次, 该批本版耗时 7081.6 us. 各步 G 只在本步同批计算.
 
 ## 2. 贪心优化
 

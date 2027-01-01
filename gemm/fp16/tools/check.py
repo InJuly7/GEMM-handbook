@@ -102,8 +102,7 @@ def check_target(name, sass, metrics):
         require(metrics["smsp__sass_inst_executed_op_tma_red.sum"] == 0, name)
 
 
-def verify(track, root, timing_only=False, main_only=False):
-    out = root / ("mainline" if main_only else track)
+def checked_batch(track):
     files = inventory(track)
     plan = PLAN[track]
     # Validate direct changes, including unmeasured intermediate
@@ -113,14 +112,27 @@ def verify(track, root, timing_only=False, main_only=False):
         verify_sources(files, plan)
     elif track == "leet":
         leet_lineage.verify_sources(files, plan)
+    return files, plan
+
+
+def verify(track, root, timing_only=False):
+    out = root / track
+    main_only = track == "mainline"
     if main_only:
-        files = {n: src for n, src in inventory("mainline").items() if ROUTE[n]["batch"] == track}
-        plan = {n: plan[n] if n in HISTORY else {
+        # Validate the original sources by family, but pair the current route in
+        # one pass. Both sides of the implementation switch live in this run.
+        for batch in BATCHES:
+            checked_batch(batch)
+        files = inventory("mainline")
+        plan = {n: PLAN[ROUTE[n]["batch"]][n] if n in HISTORY else {
             "parent": ROUTE_BASE[n], "strategy": "+".join(ROUTE[n]["strategies"]),
-            "source": str(files[n]), "point": n, "group": "mainline",
-        } for n in files}
+            "source": str(src), "point": n, "group": "mainline",
+        } for n, src in files.items()}
+    else:
+        files, plan = checked_batch(track)
     runs, rows, keys = {}, {}, set()
     for name, spec in plan.items():
+        family = ROUTE[name]["batch"] if main_only else track
         src = files[name]
         s = src.read_text()
         if name in HISTORY or name in NEW:
@@ -128,23 +140,23 @@ def verify(track, root, timing_only=False, main_only=False):
         else:
             name2, _, parent, strategy, title = header(src)
         require(name == name2 and parent == spec["parent"] and strategy == spec["strategy"], src)
-        require(spec["point"] not in keys and spec["source"] and title, src)
-        keys.add(spec["point"])
+        require((family, spec["point"]) not in keys and spec["source"] and title, src)
+        keys.add((family, spec["point"]))
         if main_only:
             parent = ROUTE_BASE[name]
-            strategy = "+".join(ROUTE[name]["strategies"]) or "baseline"
+            strategy = ROUTE[name].get("kind") or "+".join(ROUTE[name]["strategies"]) or "baseline"
         require(s.count("int main(") == 1 and '#include "' not in s, src)
         d = out / name
         measured = (d / "source.sha").read_text().split()[0]
-        digest = verified_digest(src, track, measured)
+        digest = verified_digest(src, family, measured)
         if digest != measured:
             # Keep archived summaries and report titles byte-for-byte stable.
             title = previous_source(src).decode().splitlines()[1].split(" | ")[-1]
         sass = gzip.open(d / "sass.gz", "rt").read()
         require("code for sm_90a" in sass, src)
-        if track in ("humming", "experiments"):
+        if family in ("humming", "experiments"):
             verify_product(src, sass)
-        if track == "leet" and timing_only:
+        if family == "leet" and timing_only:
             leet_lineage.verify_product(src, sass)
         runs[name] = {t: read_trial(d / f"{t}.log") for t in TAGS}
         row = dict(parent=parent, strategy=strategy, title=title, sha256=digest, measured=measured)
@@ -166,7 +178,7 @@ def verify(track, root, timing_only=False, main_only=False):
             raw = json.loads((out / "kda" / f"metrics_all_{name}.json").read_text())
             metrics = {x["name"]: x["value"] for x in raw}
             check_target(name, sass, metrics)
-            if track == "leet":
+            if family == "leet":
                 leet_lineage.verify_product(src, sass, metrics)
             require(coverage["valid"] >= 118 and metrics["smsp__pcsamp_sample_count"] > 0, name)
             require((out / f"{name}.ncu-rep").stat().st_size > 0, name)
@@ -174,7 +186,7 @@ def verify(track, root, timing_only=False, main_only=False):
             require(log.count("==PROF== Profiling") == 1 and "==PROF== Report:" in log
                     and "M=4096 N=8192 K=8192" in log, name)
             require((out / "kda" / f"stall_hotspots_{name}.txt").stat().st_size > 0, name)
-            if track in ("humming", "experiments"):
+            if family in ("humming", "experiments"):
                 grid = int(re.search(r"Grid = (\d+)", s)[1])
                 threads = int(re.search(r"Threads = (\d+),", s)[1])
                 require(coverage["kernel"].startswith(kernel_name(src) + "("), name)
@@ -185,8 +197,7 @@ def verify(track, root, timing_only=False, main_only=False):
         rows[name] = row
         print(name, row["uniform"]["ms"], row.get("passed", strategy))
     if main_only:
-        # The direct parent remains in the source header and in historical_parent.
-        return rows
+        require(list(rows) == list(MAINLINE), "incomplete mainline")
     if track in BATCHES and root.resolve() == Path("codex-output/fp16").resolve():
         verify_historical_threshold(plan, {n: json.loads((out / f"{n}.json").read_text())["cases"]
                                 for n in rows if "passed" in rows[n]})
@@ -199,12 +210,4 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, default=Path("codex-output/fp16"))
     parser.add_argument("--timing-only", action="store_true")
     args = parser.parse_args()
-    if args.track == "mainline":
-        rows = {}
-        for batch in BATCHES:
-            rows.update(verify(batch, args.out, args.timing_only, main_only=True))
-        require(list(rows) == list(MAINLINE), "incomplete mainline")
-        dest = args.out / "mainline/summary.json"
-        dest.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
-    else:
-        verify(args.track, args.out, args.timing_only)
+    verify(args.track, args.out, args.timing_only)
