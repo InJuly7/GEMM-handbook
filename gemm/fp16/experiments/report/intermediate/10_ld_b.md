@@ -2,7 +2,7 @@
 
 **7159.6 us / 耗时为基线的 104.66% / 加速 0.955x** 本步回退. 手动拼装消失, 但寄存器压力增加. 作为后续异步搬运的历史对照保留.
 
-[场景路线](../../../mainline/report/README.md) / [原始直接基线](../../../mainline/report/pad_b.md) / [本版源码](../../src/intermediate/10_ld_b.cu) / [原始顺序](README.md)
+[场景路线](../../../mainline/report/README.md) / [归档配对基线](../../../mainline/report/pad_b.md) / [本版源码](../../src/intermediate/10_ld_b.cu) / [原始顺序](README.md)
 
 **归档原因** 与保留基线 [pad_b](../../../mainline/report/pad_b.md) 历史同批节时 -4.663%, 新输入[独立复测](../mainline/validation.md)节时 -4.87442%, 复测未过线. 本页开头和差分保留原始直接基线 `pad_b`, 下方候选只复原当时的实验.
 

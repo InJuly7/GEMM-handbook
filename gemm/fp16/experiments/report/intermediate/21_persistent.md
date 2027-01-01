@@ -2,9 +2,9 @@
 
 **5984.8 us / 耗时为基线的 100.48% / 加速 0.995x** 用固定数量 CTA 循环领取输出块.
 
-[场景路线](../../../mainline/report/README.md) / [原始直接基线](../../../mainline/report/consumer_unroll.md) / [本版源码](../../src/intermediate/21_persistent.cu) / [原始顺序](README.md)
+[场景路线](../../../mainline/report/README.md) / [归档配对基线](consumer_unroll.md) / [本版源码](../../src/intermediate/21_persistent.cu) / [原始顺序](README.md)
 
-[独立 CUDA 版](../standalone/README.md)重新编译并采样. 本步节时 -0.47948%. 直接基线初测判定为 有回退. **归档原因** 保留原始筛选与既定阅读顺序. 这里按直接基线重新计时, 原筛选结果见[历史记录](README.md).
+[独立 CUDA 版](../standalone/README.md)重新编译并采样. 本步节时 -0.47948%. 直接基线初测判定为 有回退. **归档原因** 预排分支超过本轮独立变量上限或未过线. 本页加速比仅对应页首配对基线. 现行路线与候选比较见 [next_a 重选](../reselection/README.md).
 
 ## 1. 当前 Kernel 性能
 
@@ -45,7 +45,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/21_persistent.cu#L17)相对基线 [consumer_unroll](../../../mainline/consumer_unroll.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/21_persistent.cu#L17)相对基线 [consumer_unroll](../../src/intermediate/consumer_unroll.cu) 的差分节选.
 
 ```diff
 @@ -17 +17 @@

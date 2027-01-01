@@ -2,7 +2,7 @@
 
 [源码](../../src/controls/c02_no_wide.cu) / [思路来源](https://github.com/vllm-project/humming/blob/2c3631b780f7ae76fccf8f615a392963a483c0dc/humming/include/humming/utils/context.cuh#L96) / [实验索引](README.md)
 
-H20-3e, FP16 4096x8192x8192. 均匀随机 4050.1 us, 135.74 TFLOP/s, 最大相对 L2 误差 0.003318, 整数逐项相等. 直接基线 [wgmma_persistent](../../../mainline/report/wgmma_persistent.md).
+H20-3e, FP16 4096x8192x8192. 均匀随机 4050.1 us, 135.74 TFLOP/s, 最大相对 L2 误差 0.003318, 整数逐项相等. 直接基线 [wgmma_persistent](../intermediate/wgmma_persistent.md).
 
 固定 64×256 的 WGMMA，缩小单 warp 的 N 并补足线程，比较寄存器和占用.
 

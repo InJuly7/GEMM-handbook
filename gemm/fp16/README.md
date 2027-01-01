@@ -4,16 +4,16 @@
 
 **[SM80 GEMM](experiments/report/legacy/shared/README.md)** 的 26 个实现按 [SIMT](experiments/src/legacy/shared/simt/)、[Tensor Core](experiments/src/legacy/shared/tensor_core/)、[异步流水](experiments/src/legacy/shared/pipeline/)和[对照实验](experiments/src/legacy/shared/experiments/)分组，共用 [main.cu](experiments/src/legacy/shared/main.cu) 测试。
 
-**[18 版主线, 终点 stream_k](mainline/README.md)** 从 SIMT 起步，经共享分块、MMA 和异步流水到 WGMMA、Stream-K。所有主线源码都在 [mainline/](mainline/)，按 README 的表格顺序阅读。除 legacy 外, 119 个独立程序各有一份报告。
+**[16 版主线, 终点 stream_64](mainline/README.md)** 从 SIMT 起步，经共享分块、MMA 和异步流水到 WGMMA、Stream-K。所有主线源码都在 [mainline/](mainline/)，按 README 的表格顺序阅读。除 legacy 外, 122 个独立程序各有一份报告。
 
 | 类别 | 逐版报告 | .cu 构成 | 验收范围 |
 |---|---|---|---:|
-| [FP16 主线](mainline/README.md) | [从 SIMT 到 Stream-K](mainline/report/README.md) | 18 版, 唯一起点 thread_tile_4x8 | 17 步中 16 步通过准入 |
-| [归档中间版](experiments/src/intermediate/) | [原始顺序与取舍](experiments/report/intermediate/README.md) | 10 版, 保留编号与原始直接基线 | 保留原始顺序 |
+| [FP16 主线](mainline/README.md) | [从 SIMT 到 Stream-K](mainline/report/README.md) | 16 版, 唯一起点 thread_tile_4x8 | 15 步初测和复测均通过 |
+| [归档中间版](experiments/src/intermediate/) | [原始顺序与取舍](experiments/report/intermediate/README.md) | 15 版, 保留原始采样 ID | 保留原始顺序 |
 | [独立消融](experiments/src/controls/) | [逐项对照](experiments/report/controls/README.md) | 21 个对照 | 逐项记录 |
 | [原版还原](experiments/src/restore/) | [还原路径与分支](experiments/report/restore/README.md) | 70 版，含两个起点和一个原版参照 | 按直接基线复测 |
 
-[next_a](mainline/report/next_a.md) → [mma_prepacked](mainline/report/mma_prepacked.md) → [consumer_unroll](mainline/report/consumer_unroll.md) 连续比较. 中间这次实现切换改用连续 N x K 权重, B 预排在计时外. 相对 next_a 的[同卡配对](experiments/report/mainline/mma_prepacked.md)为 **0.850x**, 耗时增加 17.59%, 换输入复测增加 17.61%. 保留这一步展示切换代价, 不计入通过性能准入的优化. 旧版 [18 份报告](experiments/report/legacy/reports.md) 留作历史记录。
+[next_a](mainline/report/next_a.md) 后直接读取行主序 B. [共享面板与 WGMMA SS](mainline/report/wgmma_panel.md) 加速 1.438x, [常驻调度](mainline/report/grid_312.md) 加速 1.042x, [尾波切分与寄存器预算](mainline/report/stream_64.md) 加速 1.027x. [mma_prepacked](experiments/report/intermediate/mma_prepacked.md) 相对 next_a 回退, 移入实验. [同卡重选与消融](experiments/report/reselection/README.md)保留旧分支全部五版的对照. [18 份旧报告](experiments/report/legacy/reports.md)仅供追溯.
 
 ## 关键结果
 
@@ -24,11 +24,11 @@ H20-3e，78 SM。M、N、K 顺序固定。表中时间是正序与逆序共 14 �
 | [双槽与 A 首片预取](mainline/report/next_a.md) | 6.0131 | 6.0139 | 91.41 |
 | [LeetCUDA 原始特化](experiments/report/restore/l_ref.md) | 6.1914 | 6.1920 | 88.78 |
 | [LeetCUDA 还原终点](experiments/report/restore/l29_copy_order.md) | 6.1311 | 6.1321 | 89.65 |
-| [Stream-K](mainline/report/stream_k.md) | 3.9319 | 3.9693 | 138.50 |
+| [尾波切分与寄存器预算](mainline/report/stream_64.md) | 3.8692 | 3.8902 | 141.32 |
 | [Humming 原版配置实验](experiments/report/restore/h12_stream.md) | 3.9152 | 3.9370 | 139.64 |
 | [Humming 方形调优实验](experiments/report/restore/s04_wait.md) | 3.9089 | 3.9287 | 139.94 |
 
-[主线](mainline/report/README.md)每步只对上一版配对. [逐步核验](experiments/report/steps/README.md)共 12 个单项, 4 个两至三项组合和 1 次实现切换. pad_b 后先异步搬运 A, 再用转置矩阵加载 B, 最后协同调整 A 布局与 B 搬运. Humming 在 consumer_unroll 后先切换分块和矩阵指令, 再单测常驻调度和 Stream-K. [初筛](experiments/report/mainline/validation.md)保留拆分前的原始配对. Humming 路线和对照全部采用[单文件版实测](experiments/report/standalone/README.md).
+[主线](mainline/report/README.md)每步只与上一版配对. [逐步核验](experiments/report/steps/README.md)共 11 个单项, 3 个双项组合和 1 个三项组合. 不从不同批次的绝对时间推导加速比. [初筛](experiments/report/mainline/validation.md)和 [Humming 单文件实测](experiments/report/standalone/README.md)保留历史配对.
 
 **以下为 LeetCUDA 和 Humming 原版还原实验。** 以下降幅都相对各自的直接父版，依次为正序和逆序。跨版本的降幅不能直接相加。
 
@@ -76,14 +76,14 @@ H20-3e，78 SM。M、N、K 顺序固定。表中时间是正序与逆序共 14 �
 
 **只测一个单文件** 复制到空目录, 按文件头运行 nvcc 命令即可. 参见[编译示例和采样批次](experiments/report/standalone/README.md).
 
-在仓库根目录使用 CUDA 12.8、cuBLAS、CUDA Driver API 和支持 sm_90a 的 GPU。测量环境为 nvcc 12.8.93、驱动 580.105.08、NCU 2025.1.1。执行以下命令只跑 18 个保留版本的正确性和计时。
+在仓库根目录使用 CUDA 12.8、cuBLAS、CUDA Driver API 和支持 sm_90a 的 GPU。测量环境为 nvcc 12.8.93、驱动 580.105.08、NCU 2025.1.1。执行以下命令只跑 16 个保留版本的正确性和计时。
 
 ```bash
 export OUT="codex-output/fp16-quick-$(date +%s)"
 PROFILE=0 bash gemm/fp16/tools/run.sh mainline
 ```
 
-只跑单版时，在 `mainline` 后加源码路径，例如 `gemm/fp16/mainline/mma.cu`。主线计时可用以下命令校验。单版运行只检查该实现. 下方批次校验需要 18 版完整日志. 主线校验按保留基线重配, 需要源码树中的中间版检查历史差分, 无需编译中间版.
+只跑单版时，在 `mainline` 后加源码路径，例如 `gemm/fp16/mainline/mma.cu`。主线计时可用以下命令校验。单版运行只检查该实现. 下方批次校验需要 16 版完整日志. 主线校验按保留基线重配, 需要源码树中的中间版检查历史差分, 无需编译中间版.
 
 ```bash
 python3 -B gemm/fp16/tools/check.py mainline --timing-only --out "$OUT"
@@ -91,7 +91,7 @@ python3 -B gemm/fp16/tools/check.py mainline --timing-only --out "$OUT"
 
 计时检查在 `$OUT/mainline` 生成逐步 JSON 和日志. 默认代码使用固定种子, 重新运行只复核原输入. 新输入的重编译和交叉验证见[初筛](experiments/report/mainline/validation.md)和[分步复测](experiments/report/steps/README.md). 复测历史版本用对应的 `leet` 或 `humming` 批次, 例如仅测 12 用 `PROFILE=0 bash gemm/fp16/tools/run.sh leet gemm/fp16/experiments/src/intermediate/12_async_b.cu`.
 
-**只复测 next_a 到 mma_prepacked** 在同一张空闲卡上测交付源码和仅替换两枚输入种子的副本. 每组都运行正逆序和 A/A, 校验输出、GPU、运行顺序、源码和目标指令. 结果写入新的 `$OUT/transition.json`, 与手册签名快照隔离.
+**复测归档失败实验 next_a 到 mma_prepacked** 在同一张空闲卡上测交付源码和仅替换两枚输入种子的副本. 每组都运行正逆序和 A/A, 校验输出、GPU、运行顺序、源码和目标指令. 结果写入新的 `$OUT/transition.json`, 与手册签名快照隔离.
 
 ```bash
 export OUT="codex-output/fp16-transition-$(date +%s)"
@@ -99,7 +99,7 @@ CUDA_VISIBLE_DEVICES=0 bash gemm/fp16/tools/transition.sh
 python3 -B gemm/fp16/tools/transition.py "$OUT"
 ```
 
-**当前主线 18 版** 采集 NCU 需性能计数器权限和 [KDA](https://github.com/InJuly7/kda) 和 [kernel-opt-handbook](https://github.com/InJuly7/kernel-opt-handbook)，分别位于 `third-party/kda` 和 `third-party/kernel-opt-handbook`. 将 NCU 的 extras/python 放在 PYTHONPATH 中. 另开输出目录. 新采集只生成实测摘要, 不覆盖手册或替代新输入复测.
+**当前主线 16 版** 采集 NCU 需性能计数器权限和 [KDA](https://github.com/InJuly7/kda) 和 [kernel-opt-handbook](https://github.com/InJuly7/kernel-opt-handbook)，分别位于 `third-party/kda` 和 `third-party/kernel-opt-handbook`. 将 NCU 的 extras/python 放在 PYTHONPATH 中. 另开输出目录. 新采集只生成实测摘要, 不覆盖手册或替代新输入复测.
 
 ```bash
 export OUT="codex-output/fp16-mainline-$(date +%s)"
@@ -110,7 +110,7 @@ python3 -B gemm/fp16/tools/report.py --track mainline --out "$OUT"
 
 上述命令按现行基线写 `$OUT/report/mainline.md`. 可加 `--page async_a` 单列该版. 源码头保留原始测量 ID 和直接基线, 当前路径和顺序以[主线表](mainline/README.md)为准.
 
-**按历史分组运行当前源码 116 版** `all` 按原始直接基线复算 leet, humming, leet_experiments 和 experiments, 写 `$OUT/report/all.md`. 不含新增的 async_a, matrix_b_async_a 和 wgmma_wide. 如需覆盖 119 个不同程序, 分别运行两组命令, 其中 15 个版本会在两组各测一次.
+**按历史分组运行 116 版** `all` 依次测 leet, humming, leet_experiments 和 experiments, 写 `$OUT/report/all.md`. 与主线有 11 版重合. 两组命令合计覆盖 121 版. 另有归档 [wgmma_wide](experiments/src/intermediate/wgmma_wide.cu) 独立采集, 在空目录按源码头命令编译运行, 详见[重选证据](experiments/report/reselection/README.md).
 
 ```bash
 export OUT="codex-output/fp16-history-$(date +%s)"
@@ -119,7 +119,7 @@ bash gemm/fp16/tools/analyze.sh all
 python3 -B gemm/fp16/tools/report.py --out "$OUT"
 ```
 
-**历史复算** [实现切换的同卡样本](experiments/report/mainline/transition.json)单独保存, 与旧批次分开复算. 在仓库根目录使用完整的 `codex-output/fp16` 归档和[分步采集](experiments/report/steps/measurements.json), Humming 当前实现改用[单文件快照](experiments/report/standalone/measurements.json). [配对记录](experiments/report/mainline/README.md)保留批次, 计时与现行门槛判定. 下面的命令依次重建单页和对应记录, 路线, 原始顺序与配对索引, 或全部归档报告. 生成前核对原始计时与 KDA 数据签名. thread_tile_4x8 和 mma_prepacked 分别起算. `--page 12` 只重建归档中间版及对应记录.
+**历史复算** [失败实验的同卡样本](experiments/report/mainline/transition.json)单独保存, 与旧批次分开复算. 在仓库根目录使用完整的 `codex-output/fp16` 归档和[分步采集](experiments/report/steps/measurements.json), Humming 当前实现改用[单文件快照](experiments/report/standalone/measurements.json). [配对记录](experiments/report/mainline/README.md)保留批次, 计时与现行门槛判定. 下面的命令依次重建单页和对应记录, 路线, 原始顺序与配对索引, 或全部归档报告. 生成前核对原始计时与 KDA 数据签名. 现行主线仅 thread_tile_4x8 起算. [重选快照](experiments/report/reselection/measurements.json)保存新增实测. `--page 12` 只重建归档中间版及对应记录.
 
 ```sh
 python3 -B gemm/fp16/tools/report.py --page vector_b
@@ -127,7 +127,7 @@ python3 -B gemm/fp16/tools/report.py --indexes
 python3 -B gemm/fp16/tools/report.py
 ```
 
-- **正确性**　逻辑输入为行主序 A[M,K]、B[K,N]，输出 C[M,N]。种子为 `0x12345678` 和 `0x9abcdef0`。先用 NaN 填充 C，计时前后对 33,554,432 项逐项比对 cuBLAS FP32 累加。±1、±2 输入要求完全一致。均匀随机数在 [−0.5, 0.5) 生成后转 FP16，要求无非有限值且相对 L2 ≤ 0.02，实测最大 0.013206。Humming 还校验 65,536 个锁已清零。
+- **正确性**　逻辑输入为行主序 A[M,K]、B[K,N]，输出 C[M,N]。种子为 `0x12345678` 和 `0x9abcdef0`。先用 NaN 填充 C，计时前后对 33,554,432 项逐项比对 cuBLAS FP32 累加。±1、±2 输入要求完全一致。均匀随机数在 [−0.5, 0.5) 生成后转 FP16，要求无非有限值且相对 L2 ≤ 0.02，各版最大误差见对应报告。stream_64 还检查 176 个计数器复位. Humming 还校验 65,536 个锁已清零。
 - **独立计时**　每版每组输入预热 5 次，CUDA Event 测 7 批，每批 3 次。按正序、逆序、A/A 正序、A/A 逆序分别启动进程。不锁频，记录设备时钟，保留正常缓存。排除初始化、权重预排、描述符、参考和 profiler。吞吐用 2MNK 计算。
 - **加速判定** 单序节时为 1 - 候选中位数 / 基线中位数. G 为两序节时的等权平均, 等效加速比为 1 / (1 - G). [检查脚本](tools/check.py)对 mainline 按现行规则判定, 原始全批次另保留历史单步校验. 主线报告按[现行规则](../../.agents/skills/kernel-tune/scripts/compare.py)复算主测和保护组, 不将历史保留视为独立复测通过.
 - **NCU 与 KDA**　对均匀随机单独采样。过滤目标函数，跳过 5 次取第 6 次，full、kernel replay、base 时钟、每轮清缓存，见 [采集命令](tools/run.sh)。每版原始指标 2133 或 2134 项，KDA 有效 118/123。设备指标列表缺少 UTCHMMA、tensor memory、UTCMMA、ICC 和 GCC 指令请求相关的 5 项，未补零。NCU 全量采集另提示 6 个 CTC 收发派生项不可用。参见[计数器定义](mainline/report/metrics.md)。PC 占比无法直接换算为节时。

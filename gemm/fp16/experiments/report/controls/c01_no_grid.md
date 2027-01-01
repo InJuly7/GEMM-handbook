@@ -2,7 +2,7 @@
 
 [源码](../../src/controls/c01_no_grid.cu) / [思路来源](https://github.com/vllm-project/humming/blob/2c3631b780f7ae76fccf8f615a392963a483c0dc/humming/include/humming/scheduler.cuh#L259) / [实验索引](README.md)
 
-H20-3e, FP16 4096x8192x8192. 均匀随机 4172.4 us, 131.76 TFLOP/s, 最大相对 L2 误差 0.003318, 整数逐项相等. 直接基线 [wgmma_persistent](../../../mainline/report/wgmma_persistent.md).
+H20-3e, FP16 4096x8192x8192. 均匀随机 4172.4 us, 131.76 TFLOP/s, 最大相对 L2 误差 0.003318, 整数逐项相等. 直接基线 [wgmma_persistent](../intermediate/wgmma_persistent.md).
 
 只把网格从 156 恢复为 2048，测 WGMMA 是否需要常驻调度来摊薄尾波开销.
 

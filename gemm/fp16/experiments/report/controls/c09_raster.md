@@ -2,7 +2,7 @@
 
 [源码](../../src/controls/c09_raster.cu) / [思路来源](https://github.com/vllm-project/humming/blob/2c3631b780f7ae76fccf8f615a392963a483c0dc/humming/include/humming/scheduler.cuh#L238) / [实验索引](README.md)
 
-H20-3e, FP16 4096x8192x8192. 均匀随机 3980.3 us, 138.12 TFLOP/s, 最大相对 L2 误差 0.003304, 整数逐项相等. 直接基线 [stream_k](../../../mainline/report/stream_k.md).
+H20-3e, FP16 4096x8192x8192. 均匀随机 3980.3 us, 138.12 TFLOP/s, 最大相对 L2 误差 0.003304, 整数逐项相等. 直接基线 [stream_k](../intermediate/stream_k.md).
 
 把 M 分组从 1 调到 36，检查 L2 命中和实际节时是否同步改善.
 

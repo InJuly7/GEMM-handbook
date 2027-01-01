@@ -11,7 +11,7 @@ import re
 from statistics import mean, median
 
 from mainline_lessons import LESSONS
-from lineage import BASE, BATCHES, LIMIT, CAPTURE, HISTORY, MAINLINE, PLAN, experiment_dir, path_for, savings, verified_digest
+from lineage import BASE, BATCHES, LIMIT, CAPTURE, EXTRA, HISTORY, MAINLINE, PLAN, experiment_dir, path_for, savings, verified_digest
 
 METRICS = BASE / "mainline/report/metrics.md"
 FLOPS = 2 * 4096 * 8192 * 8192 / 1e9
@@ -139,7 +139,7 @@ ROUTE = METRICS.with_name("README.md")
 INDEX = {t: BASE.joinpath("experiments/report", experiment_dir(t).name, "README.md")
          for t in PLAN}
 PAGES = {n: INDEX[t].with_name(n + ".md") for t in PLAN for n in PLAN[t]}
-for n, src in (HISTORY | MAINLINE).items():
+for n, src in (HISTORY | EXTRA | MAINLINE).items():
     folder = ROUTE.parent if n in MAINLINE else BASE / "experiments/report/intermediate"
     PAGES[n] = folder / (src.stem + ".md")
 
@@ -383,7 +383,7 @@ def main():
     tracks = [args.track] if args.track else [*BATCHES, "leet_experiments", "experiments"]
     n = None
     if args.page:
-        n = next((k for k in (HISTORY | MAINLINE) if args.page == PAGES[k].stem or
+        n = next((k for k in (HISTORY | EXTRA | MAINLINE) if args.page == PAGES[k].stem or
                   (k in CAPTURE and args.page in (CAPTURE[k], CAPTURE[k][:2]))), None)
         if not n or args.track not in (None, "mainline"):
             parser.error("unknown mainline lesson or incompatible --track")
@@ -397,6 +397,8 @@ def main():
     for track in tracks:
         if track in SIGNATURES and archive_signature(ARCHIVE, track) != SIGNATURES[track]:
             parser.error("archive measurements changed. Use --out with a separate capture directory")
+    from mainline_report import validate_route
+    validate_route(ARCHIVE)
     if n:
         render(n, ARCHIVE)
         return
@@ -406,7 +408,7 @@ def main():
     for track in tracks:
         build(track, ARCHIVE)
     for key in MAINLINE:
-        if key not in HISTORY and STEPS[key]["batch"] in tracks:
+        if key not in HISTORY and "leet" in tracks:
             render(key, ARCHIVE)
     if all(t in tracks for t in BATCHES):
         write_indexes(ARCHIVE)

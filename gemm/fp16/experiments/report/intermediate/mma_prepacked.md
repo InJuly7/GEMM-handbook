@@ -1,10 +1,10 @@
-# FP16 GEMM / 4096x8192x8192 均匀随机输入 / mma_prepacked / 切换到预排 B 的 MMA (回退)
+# FP16 GEMM / 4096x8192x8192 均匀随机输入 / 归档中间版 / mma_prepacked / 切换到预排 B 的 MMA (回退)
 
-**7073.5 us / 耗时为基线的 117.59% / 加速 0.850x** 相对 next_a 回退. 本步切换实现, 保留在阅读顺序中, 未通过性能准入.
+**7073.5 us / 耗时为基线的 117.59% / 加速 0.850x** 相对 next_a 回退. 未通过性能准入, 归档为失败实验.
 
-[场景路线](README.md) / [上一版](next_a.md) / [下一版](consumer_unroll.md) / [本版源码](../mma_prepacked.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](../../../mainline/report/README.md) / [归档配对基线](../../../mainline/report/next_a.md) / [本版源码](../../src/intermediate/mma_prepacked.cu) / [原始顺序](README.md)
 
-**实现切换** 以 `next_a` 为基线, 同卡实测节时 -17.59176%, 新输入复测 -17.61170%. 小整数保护组也回退. 仅计 GEMM, 不计 B 预排. 本步不计入单项或协同优化. [正逆序和 A/A](../../experiments/report/mainline/mma_prepacked.md).
+**失败实验** 以 `next_a` 为基线, 同卡实测节时 -17.59176%, 新输入复测 -17.61170%. 小整数保护组也回退. 仅计 GEMM, 不计 B 预排. 该多变量改写已撤出主线. [正逆序和 A/A](../mainline/mma_prepacked.md). **归档原因** 预排分支超过本轮独立变量上限或未过线. 本页加速比仅对应页首配对基线. 现行路线与候选比较见 [next_a 重选](../reselection/README.md).
 
 ## 1. 当前 Kernel 性能
 
@@ -22,7 +22,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
-**[执行分工](../mma_prepacked.cu#L73)** 每个 CTA 负责一个输出块. 256 个线程搬运和计算, 每 K32 每线程各搬 2 个 A 和 B 的 16 B 向量. 8 个 warp 排成 2x4, 每 warp 计算 64x32, 每线程累加 64 个 FP16 元素. cp.async.cg 提交后等待所需的组并做 CTA 同步, 再以 ldmatrix.x4 和 x2 取 A 和 B 供 HMMA16816 使用.
+**[执行分工](../../src/intermediate/mma_prepacked.cu#L73)** 每个 CTA 负责一个输出块. 256 个线程搬运和计算, 每 K32 每线程各搬 2 个 A 和 B 的 16 B 向量. 8 个 warp 排成 2x4, 每 warp 计算 64x32, 每线程累加 64 个 FP16 元素. cp.async.cg 提交后等待所需的组并做 CTA 同步, 再以 ldmatrix.x4 和 x2 取 A 和 B 供 HMMA16816 使用.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -39,13 +39,13 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 | 有效计算吞吐 (TFLOP/s) | 91.39 | 77.72 | 105.43 | 73.72% |
 | DRAM 读写带宽 (GB/s) | 564.75 | 483.23 | 4814.30 | 10.04% |
 
-吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/mma_prepacked.md)估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
+吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../mainline/mma_prepacked.md)估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 仅估算矩阵主数据, 忽略 scale 和工作区流量. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 5214.4 us, 访存 55.8 us, 下界 5214.4 us. 实际 DRAM 读写为最低量的 13.66 倍, 带宽仅占峰值 10.04%. 理想下界由计算决定, 实际还要检查取数和发射效率.
 
 ### 本版改了什么
 
-[本版关键代码](../mma_prepacked.cu#L102)相对基线 [next_a](../next_a.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/mma_prepacked.cu#L102)相对基线 [next_a](../../../mainline/next_a.cu) 的差分节选.
 
 ```diff
 @@ 计时外预排 B @@
@@ -87,7 +87,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 相邻 lane 读不同列却处在相同 K 分组. 按 N 行 K 列预排使这些向量相距过远, 有效载荷可能只占扇区的一半.
 
-**策略** 在 [pack_b](../mma_prepacked.cu#L238) 中按 [K/8, N, 8] 预排 B (计时外), 同步调整 [B 取址](../mma_prepacked.cu#L102) (计时内). 需额外准备权重, 也要检查 L2 复用是否降低.
+**策略** 在 [pack_b](../../src/intermediate/mma_prepacked.cu#L238) 中按 [K/8, N, 8] 预排 B (计时外), 同步调整 [B 取址](../../src/intermediate/mma_prepacked.cu#L102) (计时内). 需额外准备权重, 也要检查 L2 复用是否降低.
 
 基线 `mma_prepacked` / A `18_flat_b`
 
@@ -102,13 +102,13 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 | 方向 | 技术 | 耗时 (us) | 相对本版加速比 | 节时 G | 判定 |
 |---|---|---:|---:|---:|---|
-| A | [18_flat_b](../../experiments/src/intermediate/18_flat_b.cu) | 6598.3 | 1.074x | +6.900% | 初测通过, 未独立复测 |
+| A | [18_flat_b](../../src/intermediate/18_flat_b.cu) | 6598.3 | 1.074x | +6.900% | 初测通过, 未独立复测 |
 
-**选择** B 预排单项在新实现中已过初测线. 本轮保留既定三项整步, 不把旧版的筛选结论用于新实现. 分步见 [B 预排](../../experiments/report/intermediate/18_flat_b.md).
+**选择** B 预排单项在新实现中已过初测线. 历史路线使用既定三项整步, 不把旧版的筛选结论用于新实现. 分步见 [B 预排](../intermediate/18_flat_b.md).
 
-**保留路线** 下一步 [consumer_unroll](consumer_unroll.md), 节时 +15.95891%, 加速 1.190x, 新输入独立复测 +16.25206%.
+**历史分支** [consumer_unroll](consumer_unroll.md) 对本版节时 +15.95891%, 加速 1.190x, 仅用于解释原分支.
 
-[计时证据与代码指纹](../../experiments/report/mainline/mma_prepacked.md)
+[计时证据与代码指纹](../mainline/mma_prepacked.md)
 
 ## 3. NCU 详细指标
 

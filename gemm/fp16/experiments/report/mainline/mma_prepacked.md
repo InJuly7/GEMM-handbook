@@ -1,8 +1,8 @@
 # mma_prepacked / 单文件复测
 
-[报告](../../../mainline/report/mma_prepacked.md) / [源码](../../../mainline/mma_prepacked.cu)
+[报告](../intermediate/mma_prepacked.md) / [源码](../../src/intermediate/mma_prepacked.cu)
 
-## 相邻版本实测
+## 失败实验实测
 
 [计时原始批均值](transition.json) / [复测脚本](../../../tools/transition.sh) / [校验与复算](../../../tools/transition.py)
 
@@ -12,7 +12,7 @@
 
 ### next_a -> mma_prepacked
 
-实现切换, 未通过性能准入. 配对加速比 0.8504x.
+归档对照, 未通过性能准入. 配对加速比 0.8504x.
 
 | 批次 | 输入 | 正序基线 / 候选 us | 逆序基线 / 候选 us | 正序 / 逆序节时 | G | N | 主测门槛 |
 |---|---|---:|---:|---:|---:|---:|---:|

@@ -2,7 +2,7 @@
 
 **6963.5 us / 耗时为基线的 97.27% / 加速 1.028x** 每隔 4 行交换 A 的两个半行, 显著减少共享读冲突. 取数仍经过寄存器中转.
 
-[场景路线](../../../mainline/report/README.md) / [原始直接基线](10_ld_b.md) / [本版源码](../../src/intermediate/11_xor_a.cu) / [原始顺序](README.md)
+[场景路线](../../../mainline/report/README.md) / [归档配对基线](10_ld_b.md) / [本版源码](../../src/intermediate/11_xor_a.cu) / [原始顺序](README.md)
 
 **归档原因** 与保留基线 [pad_b](../../../mainline/report/pad_b.md) 历史同批节时 -1.808%, 新输入[独立复测](../mainline/validation.md)节时 -2.01327%, 复测未过线. 本页开头和差分保留原始直接基线 `10_ld_b`, 下方候选只复原当时的实验.
 

@@ -30,11 +30,14 @@ for batch in BATCHES:
         HISTORY[n] = (BASE / "mainline" if active else INTERMEDIATE) / spec["file"]
         CAPTURE[n] = spec.get("capture", HISTORY[n].stem)
         ORIGINAL_BASE[n] = baseline
-        if active:
+        if active or spec.get("original_group") == "mainline":
             baseline = n
 
 # New edges have their own IDs. Never rewrite a historical parent or measurement.
-SWITCH = ("p15_next_a", "m00_base")
+HISTORICAL_KEPT = {n for t in BATCHES for n, row in PLAN[t].items()
+                   if row.get("original_group", row["group"]) == "mainline"}
+EXTRA = {"wgmma_wide": INTERMEDIATE / "wgmma_wide.cu"}
+FAILED_PREPACK = ("p15_next_a", "m00_base")
 ROUTE = json.loads((BASE / "tools/route.json").read_text())
 MAINLINE = {n: HISTORY.get(n, BASE / "mainline" / (n + ".cu")) for n in ROUTE}
 ROUTE_BASE = {n: row["base"] for n, row in ROUTE.items()}
@@ -49,6 +52,8 @@ def experiment_dir(track):
 def path_for(track, name):
     if name in MAINLINE:
         return MAINLINE[name]
+    if name in EXTRA:
+        return EXTRA[name]
     if name in HISTORY:
         return HISTORY[name]
     return experiment_dir(track) / (name + ".cu")
@@ -85,7 +90,7 @@ def inventory(track):
     files = {}
     if track in (*BATCHES, "mainline"):
         for folder in (BASE / "mainline", INTERMEDIATE):
-            expected = sorted(p for p in (HISTORY | MAINLINE).values() if p.parent == folder)
+            expected = sorted(p for p in (HISTORY | EXTRA | MAINLINE).values() if p.parent == folder)
             if sorted(folder.rglob("*.cu")) != expected:
                 raise ValueError(f"source inventory mismatch: {folder}")
         for i, (name, path) in enumerate(HISTORY.items(), 1):

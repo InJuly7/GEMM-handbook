@@ -1,10 +1,10 @@
-# FP16 GEMM / 4096x8192x8192 均匀随机输入 / stream_k / Stream-K 分摊尾波
+# FP16 GEMM / 4096x8192x8192 均匀随机输入 / 归档中间版 / stream_k / Stream-K 分摊尾波
 
 **3969.3 us / 耗时为基线的 97.82% / 加速 1.022x** 只拆最后 20 个输出块, 由不同 CTA 分担 K 区间.
 
-[场景路线](README.md) / [上一版](wgmma_persistent.md) / [本版源码](../stream_k.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](../../../mainline/report/README.md) / [归档配对基线](wgmma_persistent.md) / [本版源码](../../src/intermediate/stream_k.cu) / [原始顺序](README.md)
 
-[独立 CUDA 版](../../experiments/report/standalone/README.md)重新编译并采样. 本步节时 +2.18195%. 新输入独立复测节时 +3.13159%, 通过.
+[独立 CUDA 版](../standalone/README.md)重新编译并采样. 本步节时 +2.18195%. 新输入独立复测节时 +3.13159%, 通过. **归档原因** 预排分支超过本轮独立变量上限或未过线. 本页加速比仅对应页首配对基线. 现行路线与候选比较见 [next_a 重选](../reselection/README.md).
 
 ## 1. 当前 Kernel 性能
 
@@ -22,14 +22,14 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
-**[执行分工](../stream_k.cu#L110)** 156 个 CTA 先处理 13 轮整块任务, 再沿 K 分担余下 20 块. 128 个线程搬运和计算. 每 K32 每线程搬 2 个 A 和 8 个 B 的 16 B 向量, 每线程累加 128 个 FP16 元素. 4 个 warp 组成一个 warpgroup, 用共享内存描述符共同发射. 每 K32 沿 N 切 4 段, 沿 K 做 2 步, 共 8 条 WGMMA.
+**[执行分工](../../src/intermediate/stream_k.cu#L110)** 156 个 CTA 先处理 13 轮整块任务, 再沿 K 分担余下 20 块. 128 个线程搬运和计算. 每 K32 每线程搬 2 个 A 和 8 个 B 的 16 B 向量, 每线程累加 128 个 FP16 元素. 4 个 warp 组成一个 warpgroup, 用共享内存描述符共同发射. 每 K32 沿 N 切 4 段, 沿 K 做 2 步, 共 8 条 WGMMA.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
 | Grid / Block | 156x1x1 / 128x1x1 | 寄存器/线程 | 144 |
 | CTA Tile | 64x256x32 | SMEM/CTA | 93 KiB, 另有驱动保留 1 KiB |
-| [源码 Warp Tile](../stream_k.cu#L17) | 64x64x32 | 实测 Occupancy | 12.496% |
-| [单条 WGMMA](../stream_k.cu#L38) | 64x64x16 | Warpgroup Tile | 64x256x32 |
+| [源码 Warp Tile](../../src/intermediate/stream_k.cu#L17) | 64x64x32 | 实测 Occupancy | 12.496% |
+| [单条 WGMMA](../../src/intermediate/stream_k.cu#L38) | 64x64x16 | Warpgroup Tile | 64x256x32 |
 | Pipeline Stages | 3 | 计算路径 | HGMMA FP16 |
 
 耗时取正逆序共 14 个批均值的合并中位数. 节时 G 为两序各自按中位数计算的节时率均值. 耗时占比为 1 - G, 加速比为 1 / (1 - G).
@@ -40,13 +40,13 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 | 有效计算吞吐 (TFLOP/s) | 135.43 | 138.50 | 158.15 | 87.58% |
 | DRAM 读写带宽 (GB/s) | 448.98 | 460.84 | 4814.30 | 9.57% |
 
-吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/stream_k.md)估算, HGMMA FP16 每 SM 每周期 1024 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
+吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../mainline/stream_k.md)估算, HGMMA FP16 每 SM 每周期 1024 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 仅估算矩阵主数据, 忽略 scale 和工作区流量. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 3476.2 us, 访存 55.8 us, 下界 3476.2 us. 实际 DRAM 读写为最低量的 7.35 倍, 带宽仅占峰值 9.57%. 理想下界由计算决定, 实际还要检查取数和发射效率.
 
 ### 本版改了什么
 
-[本版关键代码](../stream_k.cu#L116)相对基线 [wgmma_persistent](../wgmma_persistent.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/stream_k.cu#L116)相对基线 [wgmma_persistent](../../src/intermediate/wgmma_persistent.cu) 的差分节选.
 
 ```diff
 @@ -84,2 +115,3 @@
@@ -82,7 +82,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 主循环结束后 A/B 槽可以让给写回, 但寄存器或网格大小也可能限制驻留率.
 
-**策略** 对照[本版代码](../stream_k.cu#L22), 让写回区复用主循环存储. 必须确保所有异步读取已完成, 核对冲突和同步等待.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L22), 让写回区复用主循环存储. 必须确保所有异步读取已完成, 核对冲突和同步等待.
 
 基线 `stream_k` / A `c04_reuse`
 
@@ -99,7 +99,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 恢复按列连续的 K 数据能简化部分上游布局, 但同一 warp 的相邻列会跨大步长取数.
 
-**策略** 对照[本版代码](../stream_k.cu#L140), 改回列号优先的地址, 同时调整计时外 pack_b. 检查全局读扇区和长依赖, 不把预排耗时计入收益.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L140), 改回列号优先的地址, 同时调整计时外 pack_b. 检查全局读扇区和长依赖, 不把预排耗时计入收益.
 
 基线 `stream_k` / B `c05_no_flat`
 
@@ -116,7 +116,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** Stream-K 分片长度不同, 展开后的尾段可能有额外控制成本. 关闭展开则需要动态选择阶段.
 
-**策略** 对照[本版代码](../stream_k.cu#L19), 将消费端展开系数改回 1, 观察指令数和寄存器是否反而增加.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L19), 将消费端展开系数改回 1, 观察指令数和寄存器是否反而增加.
 
 基线 `stream_k` / C `c06_no_unroll`
 
@@ -133,7 +133,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 跨 K 块的地址增量固定, 滚动指针可能减少整数运算, 但会引入跨迭代依赖.
 
-**策略** 对照[本版代码](../stream_k.cu#L140), 在每段开头计算基址, 每步按 K32 递增, 分片起点重新定位. 检查 ALU 活跃度和寄存器成本.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L140), 在每段开头计算基址, 每步按 K32 递增, 分片起点重新定位. 检查 ALU 活跃度和寄存器成本.
 
 基线 `stream_k` / D `c07_advance`
 
@@ -150,7 +150,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 置换列可能让相邻线程落入不同 bank, 代价是写回和列缩放也要匹配相同映射.
 
-**策略** 对照[本版代码](../stream_k.cu#L138), 开启 B 列置换并补齐逆映射. 对照共享冲突以及地址计算增加的指令与寄存器.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L138), 开启 B 列置换并补齐逆映射. 对照共享冲突以及地址计算增加的指令与寄存器.
 
 基线 `stream_k` / E `c08_permute`
 
@@ -167,7 +167,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 把复用 B 的 M 向块安排得更近有助于缓存复用, 但 HGMMA 已接近峰值, 未必缩短整核耗时.
 
-**策略** 对照[本版代码](../stream_k.cu#L117), 把分组从 1 改成 36, 保持 Stream-K. 除 L2 外还要看尾部负载是否恶化.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L117), 把分组从 1 改成 36, 保持 Stream-K. 除 L2 外还要看尾部负载是否恶化.
 
 基线 `stream_k` / F `c09_raster`
 
@@ -182,16 +182,16 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 | 方向 | 技术 | 耗时 (us) | 相对本版加速比 | 节时 G | 判定 |
 |---|---|---:|---:|---:|---|
-| A | [c04_reuse](../../experiments/src/controls/c04_reuse.cu) | 3955.3 | 1.003x | +0.305% | 主测收益不足 |
-| B | [c05_no_flat](../../experiments/src/controls/c05_no_flat.cu) | 4562.3 | 0.870x | -14.958% | 有回退 |
-| C | [c06_no_unroll](../../experiments/src/controls/c06_no_unroll.cu) | 4053.2 | 0.978x | -2.280% | 有回退 |
-| D | [c07_advance](../../experiments/src/controls/c07_advance.cu) | 3949.0 | 1.005x | +0.495% | 主测收益不足 |
-| E | [c08_permute](../../experiments/src/controls/c08_permute.cu) | 3959.5 | 1.002x | +0.235% | 有回退 |
-| F | [c09_raster](../../experiments/src/controls/c09_raster.cu) | 3980.3 | 0.996x | -0.430% | 有回退 |
+| A | [c04_reuse](../../src/controls/c04_reuse.cu) | 3955.3 | 1.003x | +0.305% | 主测收益不足 |
+| B | [c05_no_flat](../../src/controls/c05_no_flat.cu) | 4562.3 | 0.870x | -14.958% | 有回退 |
+| C | [c06_no_unroll](../../src/controls/c06_no_unroll.cu) | 4053.2 | 0.978x | -2.280% | 有回退 |
+| D | [c07_advance](../../src/controls/c07_advance.cu) | 3949.0 | 1.005x | +0.495% | 主测收益不足 |
+| E | [c08_permute](../../src/controls/c08_permute.cu) | 3959.5 | 1.002x | +0.235% | 有回退 |
+| F | [c09_raster](../../src/controls/c09_raster.cu) | 3980.3 | 0.996x | -0.430% | 有回退 |
 
-**选择** A 到 F 没有单项通过. 本轮未采集同基线组合. [旧模板版的方形 Stream-K](../../experiments/report/mainline/validation.md) 相对当时终点节时 0.63570%, 该结果只作历史记录. 保留 stream_k 终点.
+**选择** A 到 F 没有单项通过. 本轮未采集同基线组合. [旧模板版的方形 Stream-K](../mainline/validation.md) 相对当时终点节时 0.63570%, 该结果只作历史记录. 该分支已归档.
 
-[计时证据与代码指纹](../../experiments/report/mainline/stream_k.md)
+[计时证据与代码指纹](../mainline/stream_k.md)
 
 ## 3. NCU 详细指标
 

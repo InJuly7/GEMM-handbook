@@ -1,6 +1,6 @@
 # consumer_unroll / 单文件复测
 
-[报告](../../../mainline/report/consumer_unroll.md) / [源码](../../../mainline/consumer_unroll.cu)
+[报告](../intermediate/consumer_unroll.md) / [源码](../../src/intermediate/consumer_unroll.cu)
 
 [单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_consumer_unroll`, 采集 ID `m03_unroll`, 计时 `cp`, NCU `ncu0/m03_unroll.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667 FLOP/SM/周期.
 

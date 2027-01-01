@@ -1,10 +1,10 @@
-# FP16 GEMM / 4096x8192x8192 均匀随机输入 / consumer_unroll / B 分组预排, 三级流水与消费展开
+# FP16 GEMM / 4096x8192x8192 均匀随机输入 / 归档中间版 / consumer_unroll / B 分组预排, 三级流水与消费展开
 
 **5956.2 us / 耗时为基线的 84.04% / 加速 1.190x** B 每 8 个 K 相邻存放, 异步搬运用三级环形缓冲, 消费循环展开三次.
 
-[场景路线](README.md) / [上一版](mma_prepacked.md) / [下一版](wgmma_wide.md) / [本版源码](../consumer_unroll.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](../../../mainline/report/README.md) / [归档配对基线](mma_prepacked.md) / [本版源码](../../src/intermediate/consumer_unroll.cu) / [原始顺序](README.md)
 
-[独立 CUDA 版](../../experiments/report/standalone/README.md)重新编译并采样. 本步节时 +15.95891%. 新输入独立复测节时 +16.25206%, 通过.
+[独立 CUDA 版](../standalone/README.md)重新编译并采样. 本步节时 +15.95891%. 新输入独立复测节时 +16.25206%, 通过. **归档原因** 预排分支超过本轮独立变量上限或未过线. 本页加速比仅对应页首配对基线. 现行路线与候选比较见 [next_a 重选](../reselection/README.md).
 
 ## 1. 当前 Kernel 性能
 
@@ -22,7 +22,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
-**[执行分工](../consumer_unroll.cu#L73)** 每个 CTA 负责一个输出块. 256 个线程搬运和计算, 每 K32 每线程各搬 2 个 A 和 B 的 16 B 向量. 8 个 warp 排成 2x4, 每 warp 计算 64x32, 每线程累加 64 个 FP16 元素. cp.async.cg 提交后等待所需的组并做 CTA 同步, 再以 ldmatrix.x4 和 x2 取 A 和 B 供 HMMA16816 使用.
+**[执行分工](../../src/intermediate/consumer_unroll.cu#L73)** 每个 CTA 负责一个输出块. 256 个线程搬运和计算, 每 K32 每线程各搬 2 个 A 和 B 的 16 B 向量. 8 个 warp 排成 2x4, 每 warp 计算 64x32, 每线程累加 64 个 FP16 元素. cp.async.cg 提交后等待所需的组并做 CTA 同步, 再以 ldmatrix.x4 和 x2 取 A 和 B 供 HMMA16816 使用.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -39,13 +39,13 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 | 有效计算吞吐 (TFLOP/s) | 77.63 | 92.30 | 105.43 | 87.54% |
 | DRAM 读写带宽 (GB/s) | 483.23 | 570.61 | 4814.30 | 11.85% |
 
-吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/consumer_unroll.md)估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
+吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../mainline/consumer_unroll.md)估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 仅估算矩阵主数据, 忽略 scale 和工作区流量. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 5214.4 us, 访存 55.8 us, 下界 5214.4 us. 实际 DRAM 读写为最低量的 13.80 倍, 带宽仅占峰值 11.85%. 理想下界由计算决定, 实际还要检查取数和发射效率.
 
 ### 本版改了什么
 
-[本版关键代码](../consumer_unroll.cu#L19)相对基线 [mma_prepacked](../mma_prepacked.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/consumer_unroll.cu#L19)相对基线 [mma_prepacked](../../src/intermediate/mma_prepacked.cu) 的差分节选.
 
 ```diff
 @@ -18,2 +18,2 @@
@@ -81,7 +81,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 固定网格使一个 CTA 能处理多个输出块, 有机会摊薄启动和初始化开销. 2048 除以 156 仍余 20 块.
 
-**策略** 对照[本版代码](../consumer_unroll.cu#L17), 将 Grid 从 2048 改到 156, 复用现有调度循环. 检查资源驻留率和最后一轮的不均衡.
+**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L17), 将 Grid 从 2048 改到 156, 复用现有调度循环. 检查资源驻留率和最后一轮的不均衡.
 
 基线 `consumer_unroll` / A `21_persistent`
 
@@ -96,7 +96,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 | 方向 | 技术 | 耗时 (us) | 相对本版加速比 | 节时 G | 判定 |
 |---|---|---:|---:|---:|---|
-| A | [21_persistent](../../experiments/src/intermediate/21_persistent.cu) | 5984.8 | 0.995x | -0.479% | 有回退 |
+| A | [21_persistent](../../src/intermediate/21_persistent.cu) | 5984.8 | 0.995x | -0.479% | 有回退 |
 
 **选择** 单独常驻使耗时增加, 转看已有的同批组合.
 
@@ -110,7 +110,7 @@ A 常驻, B 宽 CTA, C 宽 warp, D WGMMA SS. 每组直接对本版计时, 不相
 
 **分析** 只做常驻仍有尾波. 改变 CTA 形状可以改变相邻任务的 A/B 重用范围, 代价是 B 面板加宽.
 
-**策略** 对照[本版代码](../consumer_unroll.cu#L17), 将 Grid 改为 156 并将 CTA 改为 64x256, 保持 warp N32.
+**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L17), 将 Grid 改为 156 并将 CTA 改为 64x256, 保持 warp N32.
 
 基线 `consumer_unroll` / A+B `22_cta_64x256`
 
@@ -127,7 +127,7 @@ A 常驻, B 宽 CTA, C 宽 warp, D WGMMA SS. 每组直接对本版计时, 不相
 
 **分析** 常驻配合宽块仍需多个 warp 读取相同 A 片段. 增加 warp N 有机会减少重复工作, 但会增加累加器数量.
 
-**策略** 对照[本版代码](../consumer_unroll.cu#L17), 以 156 个 CTA 循环计算 64x256 输出块, 每 warp 负责 64x64, 保留 HMMA.
+**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L17), 以 156 个 CTA 循环计算 64x256 输出块, 每 warp 负责 64x64, 保留 HMMA.
 
 基线 `consumer_unroll` / A+B+C `23_warp_n64`
 
@@ -144,7 +144,7 @@ A 常驻, B 宽 CTA, C 宽 warp, D WGMMA SS. 每组直接对本版计时, 不相
 
 **分析** 单个 warp 的矩阵路径已接近持续峰值. 64x256 块配合 warp N64 可让四个 warp 共用两个描述符, 代价是组内协作与同步.
 
-**策略** 对照[本版代码](../consumer_unroll.cu#L68), 保持 Grid 2048, 同时调整两级分块和矩阵指令. 用 WGMMA 提交和等待协议保护共享数据.
+**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L68), 保持 Grid 2048, 同时调整两级分块和矩阵指令. 用 WGMMA 提交和等待协议保护共享数据.
 
 基线 `consumer_unroll` / B+C+D `wgmma_wide`
 
@@ -160,15 +160,15 @@ A 常驻, B 宽 CTA, C 宽 warp, D WGMMA SS. 每组直接对本版计时, 不相
 
 | 方向 | 技术 | 耗时 (us) | 相对本版加速比 | 节时 G | 判定 |
 |---|---|---:|---:|---:|---|
-| A+B | [22_cta_64x256](../../experiments/src/intermediate/22_cta_64x256.cu) | 6109.3 | 0.976x | -2.471% | 有回退 |
-| A+B+C | [23_warp_n64](../../experiments/src/intermediate/23_warp_n64.cu) | 5981.7 | 0.996x | -0.428% | 有回退 |
-| B+C+D | [wgmma_wide](../wgmma_wide.cu) | 4172.2 | 1.428x | +29.956% | 独立复测通过 |
+| A+B | [22_cta_64x256](../../src/intermediate/22_cta_64x256.cu) | 6109.3 | 0.976x | -2.471% | 有回退 |
+| A+B+C | [23_warp_n64](../../src/intermediate/23_warp_n64.cu) | 5981.7 | 0.996x | -0.428% | 有回退 |
+| B+C+D | [wgmma_wide](../../src/intermediate/wgmma_wide.cu) | 4172.2 | 1.428x | +29.956% | 独立复测通过 |
 
-**选择** 保留 B+C+D. 其计算代码与 [c01_no_grid](../../experiments/report/controls/c01_no_grid.md) 一致, 这里独立编译 wgmma_wide 并复测. 下一步才只改变常驻调度.
+**选择** 历史选择为 B+C+D. 其计算代码与 [c01_no_grid](../controls/c01_no_grid.md) 一致, 这里独立编译 wgmma_wide 并复测. 下一步才只改变常驻调度.
 
-**保留路线** 下一步 [wgmma_wide](wgmma_wide.md), 节时 +29.95645%, 加速 1.428x, 新输入独立复测 +29.90124%.
+**历史分支** [wgmma_wide](wgmma_wide.md) 对本版节时 +29.95645%, 加速 1.428x, 仅用于解释原分支.
 
-[计时证据与代码指纹](../../experiments/report/mainline/consumer_unroll.md)
+[计时证据与代码指纹](../mainline/consumer_unroll.md)
 
 ## 4. NCU 详细指标
 

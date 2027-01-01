@@ -393,9 +393,9 @@ lesson("p15_next_a", "双槽重叠与 A 首片预取",
        "read_a(0, 0)",
        {"smem": "双槽避免覆盖在用数据", "long": "提前搬运下一块", "short": "首片预取后仍有短依赖", "hm": "矩阵路径供数改善", "occupancy": "驻留率降低"},
        "三项合计节时 {gain}. 只启用双槽或再加重叠都慢于 dual_async. 关闭重叠的 q06 与改为先取 B 的 q12 见 [dual_async 的组合实测](dual_async.md).",
-       "五项均未达标. D 改善缓存复用却几乎没有节时. 下一版切换实现和 B 布局, 另做同卡配对.",
+       "五项均未达标. D 改善缓存复用却几乎没有节时. 扩展单项和组合另见本轮重选.",
        fragments=("constexpr int STAGES", "read_a(0, 0)", "load_tile(i * 32, i % STAGES)", "compute_tile((i + 1)", "CP_ASYNC_WAIT_GROUP(0)", "read_a((i + 2)", "load_tile(k, 0)", "compute_tile(0)"),
-       timing="本步 G 使用 finalL (extra) 中的 dual_async 和 next_a, dual_async 的耗时列来自 cleanL. 下方对照也用 finalL, 三槽放宽等待直接对 next_a 重算.",
+       timing="本步 G 使用 finalL (extra) 中的 dual_async 和 next_a, dual_async 的耗时列来自 cleanL. 历史对照保留在实验记录中. 下方重选另用 single 和 combo 同卡配对.",
        dependency="F 为将稳态等待放宽到 wait_group 1. 双槽只有一个待完成的组, 直接放宽可能过早读取. 因而与 B 的三槽一起检验.",
        combos=[("B+F", "q08_wait1", "三槽并允许一组在途", "CP_ASYNC_WAIT_GROUP(0)",
                 "本版长依赖占 {long}, 屏障占 {barrier}. B 增加缓冲却仍要求所有组完成.",
@@ -449,7 +449,7 @@ WG = WIDE + "4 个 warp 组成一个 warpgroup, 用共享内存描述符共同�
 MMA_LOAD = " cp.async.cg 提交后等待所需的组并做 CTA 同步, 再以 ldmatrix.x4 和 x2 取 A 和 B 供 HMMA16816 使用."
 
 LESSONS["m00_base"] = dict(
-    title="切换到预排 B 的 MMA (回退)", summary="相对 next_a 回退. 本步切换实现, 保留在阅读顺序中, 未通过性能准入.",
+    title="切换到预排 B 的 MMA (回退)", summary="相对 next_a 回退. 未通过性能准入, 归档为失败实验.",
     work="每个 CTA 负责一个输出块. " + SQUARE + MMA_LOAD,
     cta="128x128x32", warp="64x32x32", stages=2, anchor="const unsigned src =",
     excerpts=(
@@ -643,3 +643,38 @@ CANDIDATES.update({
         "把分组从 1 改成 36, 保持 Stream-K. 除 L2 外还要看尾部负载是否恶化.",
         ("l2", "read", "spread", "wg")),
 })
+
+NATIVE_WORK = ("256 线程按 16 B 搬运 A/B, cp.async 提交后等待并在 CTA 内同步. "
+               "两个 warpgroup 沿 M 各算 64 行, 每个 K32 发两条 K16 WGMMA SS. "
+               "等待组完成后复用共享槽. 每 warp 写 16 行, 每线程持有 32 对 FP16. ")
+NATIVE_TILE = dict(cta="128x128x32", warp="16x128 输出片段", stages=2)
+LESSONS["wgmma_panel"] = dict(
+    **NATIVE_TILE, title="B 共享面板与 WGMMA SS", summary="保持行主序输入. 用共享描述符取代显式片段加载.",
+    work=NATIVE_WORK + "一个 CTA 负责一个输出块.", anchor="auto offset_b",
+    excerpts=[("B 共享布局", ["constexpr int LDB"], ["return (n / 64)"]),
+              ("取数与计算", ["LDMATRIX_X2_T(rb", "HMMA16816(acc"], ["uint64_t db =", "WGMMA_M64N128K16_F16F16F16(acc"]),
+              ("等待", [], ["WGMMA_WAIT_GROUP(0);"])],
+    changes={"hm": "原 warp MMA 路径退出", "wg": "整核走 warpgroup 指令, 两条路径的峰值不同",
+             "指令": "省去独立的片段加载和多次小 MMA", "reg": "A/B 不再显式持有寄存器片段",
+             "barrier": "协作同步占等待样本的比例增加"},
+    takeaway="两项合用节时 {gain}. 指令量下降, 代价是发射和等待必须由整个 warpgroup 协作.")
+LESSONS["grid_312"] = dict(
+    **NATIVE_TILE, title="312 个常驻 CTA", summary="用固定网格轮流处理输出块, 缩小 SM 间工作量差异.",
+    work=NATIVE_WORK + "每 CTA 按网格步长处理 6 或 7 个完整块.", anchor="tile += gridDim.x",
+    excerpts=[("领取输出块", ["const int row = blockIdx.y"], ["tile += gridDim.x", "const int row = tile"]),
+              ("启动配置", ["dim3 grid("], ["dim3 grid("])],
+    changes={"spread": "同一 CTA 继续领取输出块", "wg": "整核管线利用率上升",
+             "reg": "额外保留块索引", "指令": "循环和同步增加指令"},
+    takeaway="单改调度节时 {gain}. 2048 个块无法等分给 312 个 CTA, 尾轮仍有 176 块.")
+LESSONS["stream_64"] = dict(
+    **NATIVE_TILE, title="尾波切分与寄存器预算", summary="只拆最后 176 块, 以 64 个寄存器维持驻留.",
+    work=NATIVE_WORK + "前六轮每 CTA 独立写回. 尾波按 145 个 K32 为一段分配, 跨块时分别处理. "
+    "各片写出 partials, CTA 同步后线程 0 用 GPU 范围 acq_rel 原子计数. 末到 CTA 按片序归约并覆盖写回. "
+    "工作区共 17,302,208 B, 分配与初始清零在计时外, 部分和、复位和归约在计时内.",
+    anchor="constexpr int Grid = 312",
+    excerpts=[("驻留约束", ["__launch_bounds__"], ["__launch_bounds__"]),
+              ("任务粒度", ["tile += gridDim.x"], ["constexpr int Tail", "const int count = split"]),
+              ("末到归约", [], ["ARRIVE_LAST(old, counts", "if (parts == 3)"])],
+    changes={"reg": "限制编译器的寄存器预算, 无 spill", "spread": "减小尾波的负载差异",
+             "wg": "整次 launch 的管线利用率", "long": "分片写出和读回增加长依赖"},
+    takeaway="两项共同节时 {gain}. 计数覆盖整个 launch, 与尾波更均衡的解释一致. FP16 分段加法改变舍入次序.")

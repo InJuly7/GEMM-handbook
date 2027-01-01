@@ -2,7 +2,7 @@
 
 [源码](../../src/controls/c06_no_unroll.cu) / [思路来源](https://github.com/vllm-project/humming/blob/2c3631b780f7ae76fccf8f615a392963a483c0dc/humming/include/humming/kernel/humming.cuh#L215) / [实验索引](README.md)
 
-H20-3e, FP16 4096x8192x8192. 均匀随机 4053.2 us, 135.64 TFLOP/s, 最大相对 L2 误差 0.003304, 整数逐项相等. 直接基线 [stream_k](../../../mainline/report/stream_k.md).
+H20-3e, FP16 4096x8192x8192. 均匀随机 4053.2 us, 135.64 TFLOP/s, 最大相对 L2 误差 0.003304, 整数逐项相等. 直接基线 [stream_k](../intermediate/stream_k.md).
 
 在最终分 K 任务上只关掉消费端展开，比较动态指令和寄存器开销.
 

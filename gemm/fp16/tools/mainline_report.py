@@ -14,9 +14,10 @@ from check import ADMISSION, CASES, TAGS, read_trial
 from kda_details import detail_rows, preset_rows
 import step_trials as trials
 import standalone_report as dense
+import reselection as native
 from standalone import kernel_name
 from audit_route import verify_route
-from lineage import BASE, BATCHES, CAPTURE, HISTORY, MAINLINE, NEW, ORIGINAL_BASE, PLAN, ROUTE_BASE, SWITCH, ROUTE as STEPS, path_for, savings, verified_digest
+from lineage import BASE, BATCHES, CAPTURE, HISTORY, MAINLINE, NEW, ORIGINAL_BASE, PLAN, ROUTE_BASE, HISTORICAL_KEPT, ROUTE as STEPS, path_for, savings, verified_digest
 from mainline_lessons import CANDIDATES, LESSONS
 from report import FIELDS, PAGES, ROUTE, load, sass, save
 
@@ -110,6 +111,9 @@ class Capture:
     def __init__(self, directory, track, n):
         self.name = n
         self.src = path_for(track, n)
+        if n in native.STEPS:
+            self.__dict__.update(native.capture(n).__dict__)
+            return
         if n == "wgmma_wide":
             self.__dict__.update(dense.capture(n).__dict__)
             return
@@ -246,7 +250,7 @@ def performance(c, lesson, previous, track):
     nav = [f"[场景路线]({relpath(ROUTE, folder)})"]
     if previous:
         headline += f" / 耗时为基线的 {1-previous.g:.2%} / 加速 {previous.speed:.3f}x"
-        label = "上一版" if n in MAINLINE else "原始直接基线"
+        label = "上一版" if n in MAINLINE else "归档配对基线"
         nav.append(f"[{label}]({relpath(PAGES[previous.a.name], folder)})")
     if n in NEXT:
         nav.append(f"[下一版]({relpath(PAGES[NEXT[n]], folder)})")
@@ -288,7 +292,15 @@ def performance(c, lesson, previous, track):
                           ("Stream-K 分片归约同步" if n == "m08_stream" else "已分配, 未启用 Stream-K") + " |"]
         lines.insert(pos+3, "B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.")
         lines.insert(pos+4, "")
-    if c.path.startswith("HGMMA"):
+    if track == "native":
+        slot = next(i for i, row in enumerate(lines) if row.startswith("| Warp Tile"))
+        op = source(n, track, folder, "wgmma.mma_async.sync.aligned")
+        lines.insert(slot + 1, f"| [单条 WGMMA]({op}) | 64x128x16 | Warpgroup Tile | 64x128x32 |")
+        if n == "stream_64":
+            pos = next(i for i, row in enumerate(lines) if row.startswith("| `C`")) + 1
+            lines[pos:pos] = ["| `partials` | 工作区 | [176, 3, 8192] | uint32 | 每项打包两个 FP16 |",
+                              "| `counts` | 工作区 | [176] | unsigned | 每块一个到达计数器, 末到者复位 |"]
+    elif c.path.startswith("HGMMA"):
         slot = next(i for i, row in enumerate(lines) if row.startswith("| Warp Tile"))
         warp_link = source(n, track, PAGES[n].parent, "constexpr int BM =")
         op_link = source(n, track, PAGES[n].parent, "wgmma.mma_async.sync.aligned")
@@ -310,6 +322,8 @@ def performance(c, lesson, previous, track):
               f"算术强度 {FLOP/BYTES:g} FLOP/B. 理想计算 {compute:.1f} us, 访存 {memory:.1f} us, 下界 {max(compute,memory):.1f} us. "
               f"实际 DRAM 读写为最低量的 {(r['dram__bytes_read.sum']+r['dram__bytes_write.sum'])/BYTES:.2f} 倍, "
               f"带宽仅占峰值 {c.bw/c.mem_peak:.2%}. 理想下界由计算决定, 实际还要检查取数和发射效率."]
+    if n == "stream_64":
+        lines[-1] = lines[-1].replace("假设冷缓存,", "下界忽略分片工作区. 假设冷缓存,")
     if humming:
         lines[-1] = lines[-1].replace("假设冷缓存,", "仅估算矩阵主数据, 忽略 scale 和工作区流量. 假设冷缓存,")
     return lines
@@ -502,12 +516,14 @@ def route_pair(directory, track, c):
     base = Capture(directory, track, ORIGINAL_BASE[n])
     direct = base.name == PLAN[track][n]["parent"]
     pair = (Pair if direct else Pair.from_logs)(directory, base, c)
-    if not pair.fresh or (n in MAINLINE) != (pair.passed and pair.confirmed):
+    if not pair.fresh or (n in HISTORICAL_KEPT) != (pair.passed and pair.confirmed):
         raise ValueError(f"two-stage screening disagrees with route: {base.name} -> {n}")
     return pair
 
 
 def render(n, root):
+    if n in native.STEPS:
+        return native.render(n)
     if n in dense.ROWS:
         return dense.render(n)
     track = STEPS[n]["batch"] if n in MAINLINE else next(t for t in BATCHES if n in PLAN[t])
@@ -554,24 +570,21 @@ def render(n, root):
     combos = []
     if lesson.get("combos") and not any(p.passed for p in pairs):
         combos = [Pair.from_logs(directory, c, Capture(directory, track, item[1])) for item in lesson["combos"]]
-    if n in FOLLOW:
+    if n == native.START:
+        page += ["", *native.search(n)]
+    elif n in FOLLOW:
         page += ["", *followup(n, metric, LABELS)]
     else:
         page += ["", *candidates(c, pairs, track, lesson)]
         if combos:
             page += ["", *combinations(c, combos, track, lesson)]
     target = NEXT.get(n)
-    if (n, target) == SWITCH:
-        step = dense.mainline_edge(n, target)
-        page += ["", f"**下一版** [mma_prepacked](mma_prepacked.md) 相对本版的配对加速比为 {step.speed:.3f}x, "
-                 f"节时 {step.g:+.5%}, 新输入复测 {step.fresh['G']}. "
-                 "这是实现切换, 未通过性能准入. [配对证据](../../experiments/report/mainline/mma_prepacked.md)."]
-    elif target in trials.BATCH:
+    if target in trials.BATCH:
         transition = trials.Step(c, Capture(directory, track, target))
         page += ["", f"**保留路线** 下一步为 [{name_of(target)}]({name_of(target)}.md), "
                  f"以本版为基线节时 {transition.g:+.5%}, 加速 {transition.speed:.3f}x. "
                  f"[新输入复测]({relpath(RECORDS / PAGES[target].name, folder)})节时 {transition.fresh['G']}, 通过."]
-    elif target and PLAN[track][target]["parent"] != n:
+    elif target and target not in native.STEPS and PLAN[track][target]["parent"] != n:
         transition = next(p for p in combos if p.b.name == target)
         page += ["", f"**保留路线** 下一步为 [{name_of(target)}]({name_of(target)}.md), "
                  f"以本版为基线节时 {transition.g:+.3%}, 加速 {transition.speed:.3f}x. 新输入{proof}节时 {transition.fresh['G']}, 通过."]
@@ -592,19 +605,44 @@ def render(n, root):
         record[4:4] = ["## 当前路线", "", *previous.evidence()]
     if target in trials.BATCH:
         record += ["## 下一步实测", "", *transition.evidence()]
-    if (n, target) == SWITCH:
-        record += ["", "## 下一版实现切换", "", "[独立配对与复现](mma_prepacked.md)", "", *step.evidence()]
+    if n == native.START:
+        record += ["", "以上为历史实验. [重选单项、组合、反向消融与原分支](../reselection/README.md)."]
     save(RECORDS / f"{name_of(n)}.md", record[:-1] if not record[-1] else record)
     save(PAGES[n], page)
 
 
+def validate_route(root):
+    """Fail closed before publishing any page or index, including isolated rebuilds."""
+    verify_route()
+    accepted = {}
+    for n, row in STEPS.items():
+        parent, track = row["base"], row["batch"]
+        if parent == "-":
+            if n != "p00_thread4":
+                raise ValueError(f"unexpected root: {n}")
+            continue
+        if track == "native":
+            edge = native.selected(n)
+        else:
+            directory = root / track
+            cap = Capture(directory, track, n)
+            edge = (trials.Step(Capture(directory, track, parent), cap) if n in trials.BATCH
+                    else route_pair(directory, track, cap))
+        if (not edge or edge.a.name != parent or edge.b.name != n or not edge.passed
+                or not edge.confirmed or not edge.fresh or not edge.fresh.get("G")
+                or not 0 < edge.g < 1 or not 0 < float(edge.fresh["G"].rstrip("%")) < 100):
+            raise ValueError(f"missing or failed admission: {parent} -> {n}")
+        accepted[n] = edge
+    return accepted
+
+
 def write_indexes(root):
-    """Every adjacent pair has its own same-run comparison, including the implementation switch."""
+    accepted = validate_route(root)
     refs = verify_route(catalog=True)
     simple = ["# FP16 GEMM", "", "| Kernel | 上一版 (基线) | 配对加速比 |", "|---|---|---:|"]
     pages = ["# FP16 GEMM / 4096x8192x8192 / 主线", "",
              "H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只计 GEMM 和内部归约, 不计权重预排. "
-             "唯一的起点为 thread_tile_4x8. 17 个相邻比较中, 16 步通过性能准入, 1 步为保留的实现切换.", "",
+             "唯一的起点为 thread_tile_4x8. 每一步均须通过初测及新输入复测, 全线直接读取行主序 B.", "",
              "每行只与上一版配对. G 为正逆序各自节时率的均值, 加速比为 1 / (1 - G). "
              "耗时取该版本采集时两序 14 批合并中位数, 跨批展示值不能直接相除. 复测使用重编译和新输入.", "",
              "| 报告与源码 | 基线 | 本步技术 | us | 耗时占基线 | 加速比 | G | 复测 G | 点数 |",
@@ -614,22 +652,17 @@ def write_indexes(root):
              "[源码校验](../../../tools/audit_route.py) / [初筛复测](../mainline/validation.md) / [历史消融与编译限制](history.md) / [批均值与计数](measurements.json)", "",
              "按能独立改变的变量计数. 同一技术在 A 和 B 上分别计, 同名预取也分开计. 线程分块改变后随之调整 CTA 覆盖范围, "
              "warp 分块改变后按固定 CTA 面积调整线程数. 地址配对, 指令所需的布局与同步随实现一起改变. "
-             "优化步从两份源码提取特征, 再与 kernel-opt-handbook 条目核对. 实现切换不计优化点.", "",
+             "优化步从两份源码提取特征, 再与 kernel-opt-handbook 条目核对.", "",
              "| 基线 | 实现 | 点数 | 变量与手册 |", "|---|---|---:|---|"]
     for n, src in MAINLINE.items():
         row, parent = STEPS[n], ROUTE_BASE[n]
         name, track = src.stem, row["batch"]
-        cap = dense.capture(n) if track == "humming" else Capture(root / track, track, n)
+        cap = Capture(root / track, track, n)
         baseline = base = "起点"
         speed = pct = gain = fresh = "-"
         if parent != "-":
-            pair = (dense.mainline_edge(parent, n) if track == "humming" else
-                    trials.Step(Capture(root / track, track, parent), cap)
-                    if n in trials.BATCH else route_pair(root / track, track, cap))
-            if pair.a.name != parent:
-                raise ValueError(f"wrong baseline for {n}")
-            if (parent, n) == SWITCH:
-                cap = pair.b
+            pair = accepted[n]
+            cap = pair.b
             base = name_of(parent)
             baseline = f"[{base}]({base}.md)"
             pct, speed, gain = f"{1-pair.g:.2%}", f"{pair.speed:.3f}x", f"{pair.g:+.5%}"
@@ -638,24 +671,17 @@ def write_indexes(root):
         tags = [f"{key} [{tag}]({relpath(refs[tag], trials.STEP_DIR)})"
                 for key, tag in zip(points, row["strategies"], strict=True)]
         count = str(len(points))
-        if (parent, n) == SWITCH:
-            count = "-"
-            tags = ["[实现切换, 未过线](../mainline/mma_prepacked.md)"]
         steps.append(f"| {base} | [{name}]({relpath(src, trials.STEP_DIR)}) | {count} | {' + '.join(tags) or '-'} |")
         simple.append(f"| [{name}]({src.name}) / [报告](report/{name}.md) | {base} | {speed} |")
         pages.append(f"| [{name}]({name}.md) / [代码](../{src.name}) | {baseline} | {LESSONS[n]['title']} | "
                      f"{cap.us:.1f} | {pct} | {speed} | {gain} | {fresh} | {count} |")
-    simple += ["", "[next_a 到 mma_prepacked](report/mma_prepacked.md) 是实现切换, 实测回退, 未通过性能准入.", "",
-               "[计时口径](report/README.md) / [优化点核验](../experiments/report/steps/README.md)"]
+    simple += ["", "[计时口径](report/README.md) / [优化点核验](../experiments/report/steps/README.md)"]
     save(ROUTE.parent.parent / "README.md", simple)
-    steps += ["", "## next_a 到 mma_prepacked", "",
-              "两版同卡配对, 实现切换未通过性能准入. [输入、计时范围及证据](../mainline/mma_prepacked.md).", "",
-              *dense.mainline_edge(*SWITCH).evidence(), "## 两处拆分", "",
+    steps += ["", "## 拆分与消融", "",
               "- pad_b 后先只异步搬运 A, 再让 B 用转置矩阵加载. 其后仅改 A 的 XOR 回退, 仅改 B 异步节时 0.638%, "
               "两者合用才通过. [单项与消融](../../../mainline/report/matrix_b_async_a.md).",
-              "- consumer_unroll 后沿用 [c01_no_grid](../controls/c01_no_grid.md) 的计算代码, 同时切换 CTA, warp 和 WGMMA SS. "
-              "再单独将网格改为常驻, 最后只开启 Stream-K. 选择宽块是为保持 Humming 终点, [方形分支](../mainline/validation.md) "
-              "启用同款 Stream-K 后相对终点仅节时 0.63570%. 不能由此推断宽块普遍更优.", "",
+              "- [next_a 重选](../reselection/README.md)按 B 共享布局和 WGMMA SS 分计. 之后单改常驻, 再合用尾波切分和寄存器预算. "
+              "预排分支仅作对照, 不继承它的基线或加速比.", "",
               "## LeetCUDA 配对与旧模板版记录", "",
               "H20-3e GPU 7, CUDA 12.8, sm_90a. 与 cuBLAS FP32 累加比较, uniform 相对 L2 不超过 0.02, integer 逐项相等. "
               "screen 和 followup 用原始输入, confirm 替换为 0x42abf571 和 0xb6de9307 后重编译并核对目标 SASS. "
@@ -670,7 +696,6 @@ def write_indexes(root):
         if n in trials.BATCH:
             t = STEPS[n]["batch"]
             steps += trials.Step(Capture(root / t, t, ROUTE_BASE[n]), Capture(root / t, t, n)).evidence()
-    steps[2:2] = ["除单独配对的实现切换外, Humming 优化步使用[单文件版计时与复测](../standalone/README.md). 下方方形分支的 0.63570% 只对应旧模板版.", ""]
     save(trials.STEP_DIR / "README.md", steps[:-1])
     records = ["# FP16 主线实验记录", "", "[阅读路线](../../../mainline/report/README.md) / [实验索引](../../README.md) / "
                "[独立复测](validation.md) / [新输入配对摘要](fresh.tsv)", "",
@@ -679,7 +704,7 @@ def write_indexes(root):
                "| 逐版记录 | 采集 ID | 原始直接基线 | 保留基线 | 历史批次 | 历史 G | 复测 G | 去向 |",
                "|---|---|---|---|---|---:|---:|---|"]
     history = ["# FP16 原始实验顺序", "", "[现行主线](../../../mainline/report/README.md) / [独立复测](../mainline/validation.md) / [实验索引](../../MAINLINE.md)", "",
-               "10 个中间版保留源码, 采样 ID 与原始单步报告. 每版按最近的保留基线重新筛选. "
+               "归档版本保留源码, 采样 ID 与原始单步报告. 每版按最近的保留基线重新筛选. "
                "表中保留基线为分步前的初筛基线. 原始 G 仅对应直接基线. 当时第 17 版缺少相邻配对, 现已[补测 next_a 到 mma_prepacked](../mainline/mma_prepacked.md). 所有 G 都是配对节时, 正值表示加速.", "",
                "| 报告 / 源码 | ID | 原始直接基线 | 原始 G | 保留基线 | 重配 G | 新输入 G | 去向 | 证据 |",
                "|---|---|---|---:|---|---:|---:|---|"]
@@ -701,22 +726,27 @@ def write_indexes(root):
             fresh = pair.fresh["G"]
             original = gain if direct == parent else f"{Pair(directory, Capture(directory, track, direct), cap).g:+.5%}"
             status = "保留" if n in MAINLINE else ("归档, 复测未过线" if pair.passed else "归档, 历史未过线")
-        if n == SWITCH[1]:
-            status = "历史批首, [现行配对](../mainline/mma_prepacked.md)"
+        if n == "m00_base":
+            status = "归档, 历史批首, [失败配对](../mainline/mma_prepacked.md)"
+        elif track == "humming":
+            status = "归档, 预排分支"
         records.append(f"| [{name}]({name}.md) | {n} | {direct} | {parent} | {batch} | {gain} | {fresh} | {status} |")
         history.append(f"| {link(n)} / [代码]({relpath(src, ARCHIVED)}) | {n} | {link(direct)} | {original} | "
                        f"{link(parent)} | {gain} | {fresh} | {status} | [配对](../mainline/{name}.md) |")
     for n in MAINLINE:
         if n in NEW:
             t = STEPS[n]["batch"]
-            edge = (dense.Edge(ROUTE_BASE[n], n) if t == "humming" else
-                    trials.Step(Capture(root / t, t, ROUTE_BASE[n]), Capture(root / t, t, n)))
-            records.append(f"| [{n}]({n}.md) | {n if t == 'humming' else trials.IDS[n]} | {ROUTE_BASE[n]} | {ROUTE_BASE[n]} | "
+            edge = accepted[n]
+            records.append(f"| [{n}]({n}.md) | {n if t == 'native' else trials.IDS[n]} | {ROUTE_BASE[n]} | {ROUTE_BASE[n]} | "
                            f"{edge.batch} | {edge.g:+.5%} | {edge.fresh['G']} | 新增 |")
     pages += ["", "[变量核验和补测](../../experiments/report/steps/README.md) / "
               "[初筛复测](../../experiments/report/mainline/validation.md) / [原始顺序](../../experiments/report/intermediate/README.md) / "
               "[逐版证据](../../experiments/report/mainline/README.md) / [复现](../../README.md#复测) / [指标定义](metrics.md)"]
-    pages[2:2] = ["[next_a 到 mma_prepacked](../../experiments/report/mainline/mma_prepacked.md) 在同一卡上单独配对. 后续 Humming 实现使用[独立 CUDA 版实测](../../experiments/report/standalone/README.md). 模板版初筛另存.", ""]
+    pages[2:2] = ["[next_a 重选与旧分支去向](../../experiments/report/reselection/README.md).", ""]
+    for index in (records, history):
+        index.extend(["", "原 25 版外另有 [wgmma_wide](../intermediate/wgmma_wide.md), "
+                      "[预排分支与现行路线的直接对照](../reselection/README.md)."])
+    native.write_evidence()
     for index in (records, history):
         index[2:2] = ["**历史口径** 前 25 行为改写前的筛选, Humming 源码和报告链接指向[独立 CUDA 版](../standalone/README.md). "
                       "旧版代码与报告完整保存在该说明的 before 目录.", ""]

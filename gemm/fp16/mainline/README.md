@@ -15,12 +15,8 @@
 | [matrix_b_async_a](matrix_b_async_a.cu) / [报告](report/matrix_b_async_a.md) | async_a | 1.014x |
 | [dual_async](dual_async.cu) / [报告](report/dual_async.md) | matrix_b_async_a | 1.036x |
 | [next_a](next_a.cu) / [报告](report/next_a.md) | dual_async | 1.056x |
-| [mma_prepacked](mma_prepacked.cu) / [报告](report/mma_prepacked.md) | next_a | 0.850x |
-| [consumer_unroll](consumer_unroll.cu) / [报告](report/consumer_unroll.md) | mma_prepacked | 1.190x |
-| [wgmma_wide](wgmma_wide.cu) / [报告](report/wgmma_wide.md) | consumer_unroll | 1.428x |
-| [wgmma_persistent](wgmma_persistent.cu) / [报告](report/wgmma_persistent.md) | wgmma_wide | 1.028x |
-| [stream_k](stream_k.cu) / [报告](report/stream_k.md) | wgmma_persistent | 1.022x |
-
-[next_a 到 mma_prepacked](report/mma_prepacked.md) 是实现切换, 实测回退, 未通过性能准入.
+| [wgmma_panel](wgmma_panel.cu) / [报告](report/wgmma_panel.md) | next_a | 1.438x |
+| [grid_312](grid_312.cu) / [报告](report/grid_312.md) | wgmma_panel | 1.042x |
+| [stream_64](stream_64.cu) / [报告](report/stream_64.md) | grid_312 | 1.027x |
 
 [计时口径](report/README.md) / [优化点核验](../experiments/report/steps/README.md)

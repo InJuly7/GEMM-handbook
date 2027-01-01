@@ -120,7 +120,7 @@ def record(src):
 
 
 def main():
-    from lineage import BASE, CAPTURE, HISTORY, MAINLINE, ORIGINAL_BASE, TRACKS, inventory
+    from lineage import BASE, CAPTURE, EXTRA, HISTORY, MAINLINE, ORIGINAL_BASE, TRACKS, inventory
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="refresh the mainline index after validation")
@@ -130,19 +130,21 @@ def main():
     rows = []
     for track in TRACKS:
         files = inventory(track)
+        if track == "humming":
+            files.update(EXTRA)
         for name, src in files.items():
             if name in MAINLINE:
                 continue
             paths.add(src)
-            if name in HISTORY:
+            if name in HISTORY or name in EXTRA:
                 _, parent, direction, change = src.read_text().splitlines()[1][3:].split(" | ")
                 report = root / "report/intermediate" / (src.stem + ".md")
                 if not report.is_file():
                     raise ValueError(f"missing intermediate report: {report}")
-                base = MAINLINE[ORIGINAL_BASE[name]]
-                rows.append(f"| [{base.stem}](../mainline/{base.name}) | [{name}]({src.relative_to(root)}) | "
-                            f"[{parent}](../{files[parent].relative_to(BASE)}) | {direction} | {change} | "
-                            f"[中间版 {src.stem[:2]}]({report.relative_to(root)}) |")
+                base = HISTORY["p15_next_a" if track == "humming" else ORIGINAL_BASE[name]]
+                direct = "-" if parent == "-" else f"[{parent}](../{files[parent].relative_to(BASE)})"
+                rows.append(f"| [{base.stem}](../{base.relative_to(BASE)}) | [{name}]({src.relative_to(root)}) | "
+                            f"{direct} | {direction} | {change} | [归档报告]({report.relative_to(root)}) |")
                 continue
             item = header(src)
             report, label = record(src)
@@ -164,7 +166,7 @@ def main():
 
     index = root / "MAINLINE.md"
     lines = ["# 按主线查 FP16 实验", "", "[维护方法](MAINTENANCE.md) | [独立还原和历史实验](README.md)", "",
-             "中间版按保留基线索引. 对照保留实验当时的来源 (可能已归档), 直接基线使用测量 ID. 同一主线下的实验可能采用不同基线, 不能据此直接排序.", "",
+             "[next_a 重选与补丁](report/reselection/README.md). 预排分支统一从 next_a 查找, 原采集批首直接基线为 -, 另有对 next_a 的失败配对. 对照保留实验当时的来源 (可能已归档), 直接基线使用测量 ID. 同一主线下的实验可能采用不同基线, 不能据此直接排序.", "",
              "| 主线来源 | 实验源码 | 直接基线 | 方向 | 改动 | 记录 |", "|---|---|---|---|---|---|",
              *sorted(rows)]
     expected = "\n".join(lines) + "\n"

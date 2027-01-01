@@ -2,7 +2,7 @@
 
 **6520.1 us / 耗时为基线的 99.57% / 加速 1.004x** 在计算当前槽时写下一槽. 长依赖占比大幅下降, 整核节时仍不足 1%.
 
-[场景路线](../../../mainline/report/README.md) / [原始直接基线](14_slots.md) / [本版源码](../../src/intermediate/15_pingpong.cu) / [原始顺序](README.md)
+[场景路线](../../../mainline/report/README.md) / [归档配对基线](14_slots.md) / [本版源码](../../src/intermediate/15_pingpong.cu) / [原始顺序](README.md)
 
 **归档原因** 与保留基线 [dual_async](../../../mainline/report/dual_async.md) 历史同批节时 -2.693%, 新输入[独立复测](../mainline/validation.md)节时 -2.68578%, 复测未过线. 本页开头和差分保留原始直接基线 `14_slots`, 下方候选只复原当时的实验.
 

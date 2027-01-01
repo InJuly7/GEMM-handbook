@@ -3,14 +3,14 @@ import json
 from pathlib import Path
 
 from leet_lineage import features
-from standalone import features as humming_features, kernel_name
-from lineage import BATCHES, HISTORY, MAINLINE, NEW, PLAN, ROUTE, SWITCH, path_for
+from lineage import BATCHES, HISTORY, MAINLINE, NEW, PLAN, ROUTE
 
 HANDBOOK = Path("third-party/kernel-opt-handbook")
 
 
 def verify_route(catalog=False):
     mapping = {row["point"]: row["strategy"] for t in BATCHES for n, row in PLAN[t].items() if n in HISTORY}
+    mapping.update({"limit": "register-budget", "panel-b": "smem-swizzle", "wgmma-ss": "tensor-core-dispatch"})
     refs = {}
     if catalog:
         book = json.loads((HANDBOOK / "curriculum.json").read_text())
@@ -28,16 +28,28 @@ def verify_route(catalog=False):
             raise ValueError(f"{n}: expected previous mainline kernel {previous}")
         if src.stem[0].isdigit() or text.splitlines()[1].split()[1] != n:
             raise ValueError(f"{src}: semantic filename or capture ID mismatch")
-        current = features(text) if batch == "leet" else humming_features(text)
+        if spec.get("kind") or batch not in ("leet", "native"):
+            raise ValueError(f"invalid route step: {n}")
+        if batch == "native":
+            # SS consumes both fragments directly. The old explicit warp loads
+            # and A lookahead cannot be toggled independently on this path.
+            current = set(seen["p15_next_a"])
+            required = ("CP_ASYNC_CA(", "constexpr int STAGES = 2;", "warp / 4",
+                        "WGMMA_M64N128K16_F16F16F16(acc,", "k * 64 + ((n % 64) ^",
+                        "physical = ak ^ ((ar & 4) << 1)", "WGMMA_WAIT_GROUP(0);")
+            if any(k not in text for k in required) or "pack_b(" in text:
+                raise ValueError(f"{n}: expected native SS path")
+            current.update(("panel-b", "wgmma-ss"))
+            if "tile += gridDim.x" in text and "dim3 grid(312);" in text:
+                current.add("persistent")
+            if "constexpr int Grid = 312, Full = Grid * 6;" in text and "ARRIVE_LAST(old, counts" in text:
+                current.update(("persistent", "work"))
+            if "__launch_bounds__(256, 4)" in text:
+                current.add("limit")
+        else:
+            current = features(text)
         points = spec["points"]
-        switch = (base, n) == SWITCH
-        if switch:
-            if (spec.get("kind") != "implementation-switch" or points or spec["strategies"]
-                    or current or ROUTE[base]["batch"] != "leet" or batch != "humming"):
-                raise ValueError("invalid implementation switch")
-        elif spec.get("kind") or (base != "-" and ROUTE[base]["batch"] != batch):
-            raise ValueError(f"unexpected implementation switch: {base} -> {n}")
-        elif (not seen[base] <= current or set(points) != current - seen[base]
+        if (not seen[base] <= current or set(points) != current - seen[base]
                 or len(set(points)) != len(points) or len(points) > 3 or bool(points) != (base != "-")):
             raise ValueError(f"{base} -> {n}: invalid optimization points {current ^ seen[base]}")
         ids = [mapping[k] for k in points]
@@ -45,14 +57,9 @@ def verify_route(catalog=False):
             raise ValueError(f"{n}: wrong strategy attribution")
         if catalog and any(k not in refs or not refs[k].is_file() for k in ids):
             raise ValueError(f"{n}: missing handbook example")
-        if n == "wgmma_wide":
-            control = path_for(batch, "c01_no_grid")
-            expected = control.read_text().replace(kernel_name(control), kernel_name(src))
-            if text.splitlines()[5:] != expected.splitlines()[5:]:
-                raise ValueError("wide WGMMA differs from the measured c01 control")
         previous = n
         seen[n] = current
-    if next(iter(MAINLINE)) != "p00_thread4" or previous != "m08_stream":
+    if next(iter(MAINLINE)) != "p00_thread4" or previous != "stream_64":
         raise ValueError("changed endpoints")
     return refs
 
@@ -62,4 +69,4 @@ if __name__ == "__main__":
     for name, src in MAINLINE.items():
         step = ROUTE[name]
         base = MAINLINE[step["base"]].stem if step["base"] != "-" else "-"
-        print(base, "->", src.stem, step.get("kind", len(step["points"])), *step["strategies"])
+        print(base, "->", src.stem, len(step["points"]), *step["strategies"])

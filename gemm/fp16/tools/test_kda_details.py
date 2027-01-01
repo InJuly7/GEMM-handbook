@@ -6,7 +6,7 @@ import re
 from unittest import TestCase, skipUnless
 
 from kda_details import COUNT_UNITS, LABELS, MISSING, detail_rows
-from lineage import BATCHES, HISTORY, MAINLINE, NEW, PLAN
+from lineage import BATCHES, EXTRA, HISTORY, MAINLINE, NEW, PLAN
 from report import ARCHIVE, PAGES
 
 PRESET = Path("third-party/kda/skills/kernel-profiling/scripts/ncu_utils.py")
@@ -32,7 +32,7 @@ class DetailTables(TestCase):
         self.assertEqual(len(HISTORY), 25)
         self.assertEqual(len(LABELS), 123)
         self.assertEqual(len(MISSING), 5)
-        for name in HISTORY | MAINLINE:
+        for name in HISTORY | EXTRA | MAINLINE:
             with self.subTest(name=name):
                 rows = table(name)
                 self.assertEqual(len(rows), 123)
@@ -73,9 +73,10 @@ class DetailTables(TestCase):
     def test_added_launches_match_their_captures(self):
         from mainline_report import Capture, details
         from step_trials import DATA, IDS
-        for name in NEW - {"wgmma_wide"}:
+        from reselection import ROWS, STEPS
+        for name in NEW:
             capture = Capture(None, None, name)
             self.assertEqual(table(name), details(capture)[5:-2])
-            raw = DATA["counters"][IDS[name]]
+            raw = ROWS[name]["counters"] if name in STEPS else DATA["counters"][IDS[name]]
             for key in LABELS.keys() - MISSING:
                 self.assertEqual(raw[key], capture.meta["keys"][key])

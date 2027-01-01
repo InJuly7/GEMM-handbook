@@ -1,8 +1,8 @@
 # FP16 GEMM / 4096x8192x8192 / 主线
 
-[next_a 到 mma_prepacked](../../experiments/report/mainline/mma_prepacked.md) 在同一卡上单独配对. 后续 Humming 实现使用[独立 CUDA 版实测](../../experiments/report/standalone/README.md). 模板版初筛另存.
+[next_a 重选与旧分支去向](../../experiments/report/reselection/README.md).
 
-H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只计 GEMM 和内部归约, 不计权重预排. 唯一的起点为 thread_tile_4x8. 17 个相邻比较中, 16 步通过性能准入, 1 步为保留的实现切换.
+H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只计 GEMM 和内部归约, 不计权重预排. 唯一的起点为 thread_tile_4x8. 每一步均须通过初测及新输入复测, 全线直接读取行主序 B.
 
 每行只与上一版配对. G 为正逆序各自节时率的均值, 加速比为 1 / (1 - G). 耗时取该版本采集时两序 14 批合并中位数, 跨批展示值不能直接相除. 复测使用重编译和新输入.
 
@@ -21,10 +21,8 @@ H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只�
 | [matrix_b_async_a](matrix_b_async_a.md) / [代码](../matrix_b_async_a.cu) | [async_a](async_a.md) | B 转置矩阵加载 | 6522.6 | 98.63% | 1.014x | +1.37384% | +1.37301% | 1 |
 | [dual_async](dual_async.md) / [代码](../dual_async.cu) | [matrix_b_async_a](matrix_b_async_a.md) | A 的 XOR 与 B 异步搬运 | 6347.3 | 96.51% | 1.036x | +3.48991% | +3.53650% | 2 |
 | [next_a](next_a.md) / [代码](../next_a.cu) | [dual_async](dual_async.md) | 双槽重叠与 A 首片预取 | 6013.9 | 94.71% | 1.056x | +5.29115% | +5.28996% | 3 |
-| [mma_prepacked](mma_prepacked.md) / [代码](../mma_prepacked.cu) | [next_a](next_a.md) | 切换到预排 B 的 MMA (回退) | 7073.5 | 117.59% | 0.850x | -17.59176% | -17.61170% | - |
-| [consumer_unroll](consumer_unroll.md) / [代码](../consumer_unroll.cu) | [mma_prepacked](mma_prepacked.md) | B 分组预排, 三级流水与消费展开 | 5956.2 | 84.04% | 1.190x | +15.95891% | +16.25206% | 3 |
-| [wgmma_wide](wgmma_wide.md) / [代码](../wgmma_wide.cu) | [consumer_unroll](consumer_unroll.md) | 宽 CTA, 宽 warp 与 WGMMA SS | 4172.2 | 70.04% | 1.428x | +29.95645% | +29.90124% | 3 |
-| [wgmma_persistent](wgmma_persistent.md) / [代码](../wgmma_persistent.cu) | [wgmma_wide](wgmma_wide.md) | 常驻网格 | 4059.2 | 97.25% | 1.028x | +2.74693% | +2.43520% | 1 |
-| [stream_k](stream_k.md) / [代码](../stream_k.cu) | [wgmma_persistent](wgmma_persistent.md) | Stream-K 分摊尾波 | 3969.3 | 97.82% | 1.022x | +2.18195% | +3.13159% | 1 |
+| [wgmma_panel](wgmma_panel.md) / [代码](../wgmma_panel.cu) | [next_a](next_a.md) | B 共享面板与 WGMMA SS | 4180.2 | 69.56% | 1.438x | +30.44385% | +30.50488% | 2 |
+| [grid_312](grid_312.md) / [代码](../grid_312.cu) | [wgmma_panel](wgmma_panel.md) | 312 个常驻 CTA | 4009.8 | 95.98% | 1.042x | +4.02483% | +4.31892% | 1 |
+| [stream_64](stream_64.md) / [代码](../stream_64.cu) | [grid_312](grid_312.md) | 尾波切分与寄存器预算 | 3890.2 | 97.37% | 1.027x | +2.63452% | +2.27553% | 2 |
 
 [变量核验和补测](../../experiments/report/steps/README.md) / [初筛复测](../../experiments/report/mainline/validation.md) / [原始顺序](../../experiments/report/intermediate/README.md) / [逐版证据](../../experiments/report/mainline/README.md) / [复现](../../README.md#复测) / [指标定义](metrics.md)

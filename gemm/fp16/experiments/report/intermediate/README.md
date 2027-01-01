@@ -4,7 +4,7 @@
 
 [现行主线](../../../mainline/report/README.md) / [独立复测](../mainline/validation.md) / [实验索引](../../MAINLINE.md)
 
-10 个中间版保留源码, 采样 ID 与原始单步报告. 每版按最近的保留基线重新筛选. 表中保留基线为分步前的初筛基线. 原始 G 仅对应直接基线. 当时第 17 版缺少相邻配对, 现已[补测 next_a 到 mma_prepacked](../mainline/mma_prepacked.md). 所有 G 都是配对节时, 正值表示加速.
+归档版本保留源码, 采样 ID 与原始单步报告. 每版按最近的保留基线重新筛选. 表中保留基线为分步前的初筛基线. 原始 G 仅对应直接基线. 当时第 17 版缺少相邻配对, 现已[补测 next_a 到 mma_prepacked](../mainline/mma_prepacked.md). 所有 G 都是配对节时, 正值表示加速.
 
 | 报告 / 源码 | ID | 原始直接基线 | 原始 G | 保留基线 | 重配 G | 新输入 G | 去向 | 证据 |
 |---|---|---|---:|---|---:|---:|---|
@@ -24,12 +24,14 @@
 | [14_slots](14_slots.md) / [代码](../../src/intermediate/14_slots.cu) | p13_slots | [dual_async](../../../mainline/report/dual_async.md) | -3.13571% | [dual_async](../../../mainline/report/dual_async.md) | -3.13571% | -3.23824% | 归档, 历史未过线 | [配对](../mainline/14_slots.md) |
 | [15_pingpong](15_pingpong.md) / [代码](../../src/intermediate/15_pingpong.cu) | p14_pingpong | [14_slots](14_slots.md) | +0.42962% | [dual_async](../../../mainline/report/dual_async.md) | -2.69258% | -2.68578% | 归档, 历史未过线 | [配对](../mainline/15_pingpong.md) |
 | [next_a](../../../mainline/report/next_a.md) / [代码](../../../mainline/next_a.cu) | p15_next_a | [15_pingpong](15_pingpong.md) | +7.77440% | [dual_async](../../../mainline/report/dual_async.md) | +5.29115% | +5.28996% | 保留 | [配对](../mainline/next_a.md) |
-| [mma_prepacked](../../../mainline/report/mma_prepacked.md) / [代码](../../../mainline/mma_prepacked.cu) | m00_base | - | - | - | - | - | 历史批首, [现行配对](../mainline/mma_prepacked.md) | [配对](../mainline/mma_prepacked.md) |
-| [18_flat_b](18_flat_b.md) / [代码](../../src/intermediate/18_flat_b.cu) | m01_flat | [mma_prepacked](../../../mainline/report/mma_prepacked.md) | +0.84882% | [mma_prepacked](../../../mainline/report/mma_prepacked.md) | +0.84882% | +0.72788% | 归档, 历史未过线 | [配对](../mainline/18_flat_b.md) |
-| [19_three_stages](19_three_stages.md) / [代码](../../src/intermediate/19_three_stages.cu) | m02_ring | [18_flat_b](18_flat_b.md) | -0.03135% | [mma_prepacked](../../../mainline/report/mma_prepacked.md) | +0.81772% | +0.72753% | 归档, 历史未过线 | [配对](../mainline/19_three_stages.md) |
-| [consumer_unroll](../../../mainline/report/consumer_unroll.md) / [代码](../../../mainline/consumer_unroll.cu) | m03_unroll | [19_three_stages](19_three_stages.md) | +1.74393% | [mma_prepacked](../../../mainline/report/mma_prepacked.md) | +2.54745% | +2.46143% | 保留 | [配对](../mainline/consumer_unroll.md) |
-| [21_persistent](21_persistent.md) / [代码](../../src/intermediate/21_persistent.cu) | m04_persistent | [consumer_unroll](../../../mainline/report/consumer_unroll.md) | -0.43927% | [consumer_unroll](../../../mainline/report/consumer_unroll.md) | -0.43927% | -0.34208% | 归档, 历史未过线 | [配对](../mainline/21_persistent.md) |
-| [22_cta_64x256](22_cta_64x256.md) / [代码](../../src/intermediate/22_cta_64x256.cu) | m05_cta | [21_persistent](21_persistent.md) | -2.58837% | [consumer_unroll](../../../mainline/report/consumer_unroll.md) | -3.03895% | -2.69086% | 归档, 历史未过线 | [配对](../mainline/22_cta_64x256.md) |
-| [23_warp_n64](23_warp_n64.md) / [代码](../../src/intermediate/23_warp_n64.cu) | m06_warp | [22_cta_64x256](22_cta_64x256.md) | +1.67304% | [consumer_unroll](../../../mainline/report/consumer_unroll.md) | -1.31473% | -1.17379% | 归档, 历史未过线 | [配对](../mainline/23_warp_n64.md) |
-| [wgmma_persistent](../../../mainline/report/wgmma_persistent.md) / [代码](../../../mainline/wgmma_persistent.cu) | m07_ss | [23_warp_n64](23_warp_n64.md) | +32.47935% | [consumer_unroll](../../../mainline/report/consumer_unroll.md) | +31.59165% | +31.59260% | 保留 | [配对](../mainline/wgmma_persistent.md) |
-| [stream_k](../../../mainline/report/stream_k.md) / [代码](../../../mainline/stream_k.cu) | m08_stream | [wgmma_persistent](../../../mainline/report/wgmma_persistent.md) | +2.27429% | [wgmma_persistent](../../../mainline/report/wgmma_persistent.md) | +2.27429% | +2.78306% | 保留 | [配对](../mainline/stream_k.md) |
+| [mma_prepacked](mma_prepacked.md) / [代码](../../src/intermediate/mma_prepacked.cu) | m00_base | - | - | - | - | - | 归档, 历史批首, [失败配对](../mainline/mma_prepacked.md) | [配对](../mainline/mma_prepacked.md) |
+| [18_flat_b](18_flat_b.md) / [代码](../../src/intermediate/18_flat_b.cu) | m01_flat | [mma_prepacked](mma_prepacked.md) | +0.84882% | [mma_prepacked](mma_prepacked.md) | +0.84882% | +0.72788% | 归档, 预排分支 | [配对](../mainline/18_flat_b.md) |
+| [19_three_stages](19_three_stages.md) / [代码](../../src/intermediate/19_three_stages.cu) | m02_ring | [18_flat_b](18_flat_b.md) | -0.03135% | [mma_prepacked](mma_prepacked.md) | +0.81772% | +0.72753% | 归档, 预排分支 | [配对](../mainline/19_three_stages.md) |
+| [consumer_unroll](consumer_unroll.md) / [代码](../../src/intermediate/consumer_unroll.cu) | m03_unroll | [19_three_stages](19_three_stages.md) | +1.74393% | [mma_prepacked](mma_prepacked.md) | +2.54745% | +2.46143% | 归档, 预排分支 | [配对](../mainline/consumer_unroll.md) |
+| [21_persistent](21_persistent.md) / [代码](../../src/intermediate/21_persistent.cu) | m04_persistent | [consumer_unroll](consumer_unroll.md) | -0.43927% | [consumer_unroll](consumer_unroll.md) | -0.43927% | -0.34208% | 归档, 预排分支 | [配对](../mainline/21_persistent.md) |
+| [22_cta_64x256](22_cta_64x256.md) / [代码](../../src/intermediate/22_cta_64x256.cu) | m05_cta | [21_persistent](21_persistent.md) | -2.58837% | [consumer_unroll](consumer_unroll.md) | -3.03895% | -2.69086% | 归档, 预排分支 | [配对](../mainline/22_cta_64x256.md) |
+| [23_warp_n64](23_warp_n64.md) / [代码](../../src/intermediate/23_warp_n64.cu) | m06_warp | [22_cta_64x256](22_cta_64x256.md) | +1.67304% | [consumer_unroll](consumer_unroll.md) | -1.31473% | -1.17379% | 归档, 预排分支 | [配对](../mainline/23_warp_n64.md) |
+| [wgmma_persistent](wgmma_persistent.md) / [代码](../../src/intermediate/wgmma_persistent.cu) | m07_ss | [23_warp_n64](23_warp_n64.md) | +32.47935% | [consumer_unroll](consumer_unroll.md) | +31.59165% | +31.59260% | 归档, 预排分支 | [配对](../mainline/wgmma_persistent.md) |
+| [stream_k](stream_k.md) / [代码](../../src/intermediate/stream_k.cu) | m08_stream | [wgmma_persistent](wgmma_persistent.md) | +2.27429% | [wgmma_persistent](wgmma_persistent.md) | +2.27429% | +2.78306% | 归档, 预排分支 | [配对](../mainline/stream_k.md) |
+
+原 25 版外另有 [wgmma_wide](../intermediate/wgmma_wide.md), [预排分支与现行路线的直接对照](../reselection/README.md).

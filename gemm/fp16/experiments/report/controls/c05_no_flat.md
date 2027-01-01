@@ -2,7 +2,7 @@
 
 [源码](../../src/controls/c05_no_flat.cu) / [思路来源](https://github.com/vllm-project/humming/blob/2c3631b780f7ae76fccf8f615a392963a483c0dc/humming/include/humming/memory/g2s_loader/loader_b.cuh#L200) / [实验索引](README.md)
 
-H20-3e, FP16 4096x8192x8192. 均匀随机 4562.3 us, 120.50 TFLOP/s, 最大相对 L2 误差 0.003304, 整数逐项相等. 直接基线 [stream_k](../../../mainline/report/stream_k.md).
+H20-3e, FP16 4096x8192x8192. 均匀随机 4562.3 us, 120.50 TFLOP/s, 最大相对 L2 误差 0.003304, 整数逐项相等. 直接基线 [stream_k](../intermediate/stream_k.md).
 
 把预排和读取同步恢复成连续 N×K，检查终点对 B 布局的依赖.
 

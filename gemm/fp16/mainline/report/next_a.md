@@ -2,7 +2,7 @@
 
 **6013.9 us / 耗时为基线的 94.71% / 加速 1.056x** 双槽让下一块搬运与当前块计算重叠, 换槽后先取 A 首片. 共享内存翻倍, 驻留率降低.
 
-[场景路线](README.md) / [上一版](dual_async.md) / [下一版](mma_prepacked.md) / [本版源码](../next_a.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](README.md) / [上一版](dual_async.md) / [下一版](wgmma_panel.md) / [本版源码](../next_a.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
 
 **整步比较** 与保留基线 `dual_async` 同批重配, 节时 +5.291%. 新输入[独立复测](../../experiments/report/mainline/validation.md)节时 +5.28996%, 通过. 源码头仍指向[原始直接基线 15_pingpong](../../experiments/report/intermediate/15_pingpong.md). 各项改动共同计时, 不能把整步收益归给最后一项.
 
@@ -72,142 +72,239 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 三项合计节时 +5.291%. 只启用双槽或再加重叠都慢于 dual_async. 关闭重叠的 q06 与改为先取 B 的 q12 见 [dual_async 的组合实测](dual_async.md).
 
-**计时批次** 耗时列用各版归档的两序合并中位数. 本步 G 使用 finalL (extra) 中的 dual_async 和 next_a, dual_async 的耗时列来自 cleanL. 下方对照也用 finalL, 三槽放宽等待直接对 next_a 重算. G 和加速比只用同批配对, 不从耗时列反推.
+**计时批次** 耗时列用各版归档的两序合并中位数. 本步 G 使用 finalL (extra) 中的 dual_async 和 next_a, dual_async 的耗时列来自 cleanL. 历史对照保留在实验记录中. 下方重选另用 single 和 combo 同卡配对. G 和加速比只用同批配对, 不从耗时列反推.
 
 ## 2. 贪心优化
 
-**当前瓶颈** HMMA 已达到持续峰值的 95.416%. 余下空间有限, 先用反向消融确认重叠和片段加载的作用, 再看增加流水深度是否值得.
+以下用本轮同卡实测和新采 NCU. 耗时取正逆两序共 14 批合并中位数, G 和加速比按两序配对. 不同批次不混算. 横线表示未独立复测. 等待占比以全部 PC 样本为分母.
 
-本版有 5 个直接配对的单项, 全部列出.
+**当前瓶颈** HMMA 达持续峰值的 95.439%, 长依赖只占 1.180%. 先检查搬运和显式片段加载是否仍有余量.
+
+A-E 复测既有对照, F-H 分别检查 B 共享布局和循环展开. 页首及折叠表沿用本版历史采样.
 
 ### A. 关闭提前搬运
 
-**观察** 长依赖仅占 1.178%, 换槽屏障占 23.339%. 需验证较低的长依赖是否依赖跨块重叠.
+**观察** 长依赖仅占 1.180%, 换槽屏障占 23.434%. 需验证较低的长依赖是否依赖跨块重叠.
 
 **分析** 串行执行能简化调度, 但会暴露等待全局数据的延迟.
 
-**策略** 在[本版计算循环](../next_a.cu#L90)保留双槽与 A 首片先读, 只取消提前搬下一块. 检查屏障占比降低时长依赖是否反弹.
+**策略** 对照[本版代码](../next_a.cu#L90), 保留双槽与 A 首片先读, 只取消提前搬下一块. 检查屏障占比降低时长依赖是否反弹.
 
-基线 `next_a` / A `q06_no_overlap`
+基线 `next_a`, 优化版 `q06_no_overlap`. NCU 独立采集.
 
 | 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
 |---|---:|---:|
-| Long Scoreboard(长依赖等待) | 1.178% | 19.318% |
-| Barrier(屏障等待) | 23.339% | 5.837% |
-| HMMA FP16(稠密路径持续峰值, elapsed) | 95.416% | 88.658% |
+| Long Scoreboard(长依赖等待) | 1.180% | 19.235% |
+| Barrier(屏障等待) | 23.434% | 5.742% |
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 88.859% |
 | Registers per Thread(寄存器/线程) | 82 | 80 |
 
 ### B. 增加第三槽
 
-**观察** 屏障占 23.339%, 每 CTA 使用 33 KiB, 长依赖只有 1.178%.
+**观察** 屏障占 23.434%, 每 CTA 使用 33 KiB, 长依赖只有 1.180%.
 
 **分析** 多预装一块可能增加在途请求, 但严格等待会限制可重叠的范围.
 
-**策略** 在[本版计算循环](../next_a.cu#L29)轮转三个槽, 仍然等待所有提交组. 新增一个 K32 的存储和序言开销.
+**策略** 对照[本版代码](../next_a.cu#L29), 轮转三个槽, 仍然等待所有提交组. 新增一个 K32 的存储和序言开销.
 
-基线 `next_a` / B `q07_slots3`
+基线 `next_a`, 优化版 `q07_slots3`. NCU 独立采集.
 
 | 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
 |---|---:|---:|
 | Dynamic Shared Memory(动态共享内存, KiB/CTA) | 33 | 49.5 |
 | Registers per Thread(寄存器/线程) | 82 | 104 |
-| Long Scoreboard(长依赖等待) | 1.178% | 6.226% |
-| HMMA FP16(稠密路径持续峰值, elapsed) | 95.416% | 90.179% |
+| Long Scoreboard(长依赖等待) | 1.180% | 6.048% |
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 90.245% |
 
 ### C. 再提前读取 B 首片
 
-**观察** 短依赖占 3.685%, 每线程已用 82 个寄存器, B 仍在算前读取.
+**观察** 短依赖占 3.723%, 每线程已用 82 个寄存器, B 仍在算前读取.
 
 **分析** 若转置加载仍导致 MMA 等待, 提前读取 B 可增加指令间距. 两路片段同时存活可能增加寄存器压力.
 
-**策略** 在[本版计算循环](../next_a.cu#L83)换槽后依次先取 A 和 B 首片再发下一块. 新产物还带 LTC128B 提示, 不能把变化全归给预取.
+**策略** 对照[本版代码](../next_a.cu#L83), 换槽后依次先取 A 和 B 首片再发下一块. 新产物还带 LTC128B 提示, 不能把变化全归给预取.
 
-基线 `next_a` / C `q09_next_b`
+基线 `next_a`, 优化版 `q09_next_b`. NCU 独立采集.
 
 | 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
 |---|---:|---:|
-| Short Scoreboard(短依赖等待) | 3.685% | 0.997% |
-| Long Scoreboard(长依赖等待) | 1.178% | 4.016% |
+| Short Scoreboard(短依赖等待) | 3.723% | 1.025% |
+| Long Scoreboard(长依赖等待) | 1.180% | 3.982% |
 | Registers per Thread(寄存器/线程) | 82 | 92 |
-| HMMA FP16(稠密路径持续峰值, elapsed) | 95.416% | 95.387% |
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 95.404% |
 
 ### D. 把网格按 N 分条
 
-**观察** L2 命中率为 48.029%, DRAM 读取量 3.605 GB, 高于 A 和 B 各读一次所需的约 0.201 GB.
+**观察** L2 命中率为 47.715%, DRAM 读取量 3.604 GB, 高于 A 和 B 各读一次所需的约 0.201 GB.
 
 **分析** 缩短 B 的复用距离可能减少显存取数, 但接近饱和的矩阵管线未必再获益.
 
-**策略** 在[本版计算循环](../next_a.cu#L25)每次覆盖 N 方向 2048 列再换条带. 观察 L2 复用与 SM 负载差异.
+**策略** 对照[本版代码](../next_a.cu#L25), 每次覆盖 N 方向 2048 列再换条带. 观察 L2 复用与 SM 负载差异.
 
-基线 `next_a` / D `q10_stripe`
+基线 `next_a`, 优化版 `q10_stripe`. NCU 独立采集.
 
 | 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
 |---|---:|---:|
-| L2 Sector Hit Rate(二级缓存扇区命中率) | 48.029% | 76.882% |
-| DRAM Read(显存读取量, GB) | 3.605 | 1.28 |
-| SM Active Cycle Spread(各 SM 活跃周期极差) | 3.800% | 3.796% |
-| HMMA FP16(稠密路径持续峰值, elapsed) | 95.416% | 95.387% |
+| L2 Sector Hit Rate(二级缓存扇区命中率) | 47.715% | 77.006% |
+| DRAM Read(显存读取量, GB) | 3.604 | 1.281 |
+| SM Active Cycle Spread(各 SM 活跃周期极差) | 3.805% | 3.773% |
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 95.419% |
 
 ### E. 恢复手动拼装 B
 
-**观察** 普通共享读为 0, 驻留率为 24.629%, 每线程用 82 个寄存器.
+**观察** 普通共享读为 0, 驻留率为 24.628%, 每线程用 82 个寄存器.
 
 **分析** 改回标量加载有可能减少同时存活的寄存器, 也可能破坏矩阵供数.
 
-**策略** 在[本版计算循环](../next_a.cu#L67)保留双槽和 A 首片预取, 仅移除 B 转置片段指令. 检查多出的普通共享访问及短依赖.
+**策略** 对照[本版代码](../next_a.cu#L67), 保留双槽和 A 首片预取, 仅移除 B 转置片段指令. 检查多出的普通共享访问及短依赖.
 
-基线 `next_a` / E `q11_scalar_b`
+基线 `next_a`, 优化版 `q11_scalar_b`. NCU 独立采集.
 
 | 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
 |---|---:|---:|
 | Shared Loads(普通共享读, 百万条) | 0 | 134.218 |
-| Short Scoreboard(短依赖等待) | 3.685% | 11.155% |
-| Achieved Occupancy(实测活跃 warp 占比) | 24.629% | 36.364% |
-| HMMA FP16(稠密路径持续峰值, elapsed) | 95.416% | 87.929% |
+| Short Scoreboard(短依赖等待) | 3.723% | 11.237% |
+| Achieved Occupancy(实测活跃 warp 占比) | 24.628% | 36.364% |
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 87.879% |
+
+### F. B 共享面板
+
+**观察** HMMA 为 95.439%, B 读冲突 0.041 百万次.
+
+**分析** 补齐到 136 列增加槽大小. 用 XOR 避免额外列, 代价是地址计算.
+
+**策略** 对照[本版代码](../next_a.cu#L33), 将 B 存成 16x64 面板并作 128 B swizzle, 保留转置加载.
+
+基线 `next_a`, 优化版 `panel_b`. NCU 独立采集.
+
+| 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
+|---|---:|---:|
+| Dynamic Shared Memory(动态共享内存, KiB/CTA) | 33 | 32 |
+| Shared Load Bank Conflicts(共享内存读冲突, 百万次) | 0.041 | 0.028 |
+| Registers per Thread(寄存器/线程) | 82 | 96 |
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 93.543% |
+
+### G. 展开两次
+
+**观察** 动态 warp 指令 409.289 百万条, 寄存器 82.
+
+**分析** 减少循环控制可能缩短发射间隙, 代价是代码体积与寄存器压力.
+
+**策略** 对照[本版代码](../next_a.cu#L94), 只展开 K32 外循环两次.
+
+基线 `next_a`, 优化版 `unroll_two`. NCU 独立采集.
+
+| 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
+|---|---:|---:|
+| Warp Instructions(动态 warp 指令, 百万条) | 409.289 | 297.419 |
+| Registers per Thread(寄存器/线程) | 82 | 86 |
+| Achieved Occupancy(实测活跃 warp 占比) | 24.628% | 24.548% |
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 93.295% |
+
+### H. B 交错块
+
+**观察** 共享内存 33 KiB, 驻留率 24.628%.
+
+**分析** 按 8x8 交错也能去掉 padding, 但会改变共享访问顺序.
+
+**策略** 对照[本版代码](../next_a.cu#L33), 改 B 的共享写入和对应读址, 保持原 MMA.
+
+基线 `next_a`, 优化版 `block_b`. NCU 独立采集.
+
+| 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
+|---|---:|---:|
+| Dynamic Shared Memory(动态共享内存, KiB/CTA) | 33 | 32 |
+| Shared Load Bank Conflicts(共享内存读冲突, 百万次) | 0.041 | 0.025 |
+| Long Scoreboard(长依赖等待) | 1.180% | 10.016% |
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 93.023% |
 
 ### 单项结果
 
-| 方向 | 技术 | 耗时 (us) | 相对本版加速比 | 历史节时 | 去向或判定 |
-|---|---|---:|---:|---:|---|
-| 基线 | next_a | 6013.9 | 1.000x | - | 本版 |
-| A | [q06_no_overlap](../../experiments/src/controls/q06_no_overlap.cu) | 6550.4 | 0.918x | -8.931% | 有回退 |
-| B | [q07_slots3](../../experiments/src/controls/q07_slots3.cu) | 6372.4 | 0.944x | -5.974% | 有回退 |
-| C | [q09_next_b](../../experiments/src/controls/q09_next_b.cu) | 6023.4 | 0.998x | -0.154% | 有回退 |
-| D | [q10_stripe](../../experiments/src/controls/q10_stripe.cu) | 6009.2 | 1.000x | +0.039% | 主测收益不足 |
-| E | [q11_scalar_b](../../experiments/src/controls/q11_scalar_b.cu) | 6527.7 | 0.921x | -8.558% | 有回退 |
+| 方向 | 源码或补丁 | 批次 | 基线 us | 候选 us | G | 加速比 | 复测 G | 结论 |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| A | [q06_no_overlap](../../experiments/src/controls/q06_no_overlap.cu) | single | 6015.5 | 6550.0 | -8.870% | 0.9185x | - | 有回退 |
+| B | [q07_slots3](../../experiments/src/controls/q07_slots3.cu) | single | 6015.5 | 6369.8 | -5.892% | 0.9444x | - | 有回退 |
+| C | [q09_next_b](../../experiments/src/controls/q09_next_b.cu) | single | 6015.5 | 6027.8 | -0.112% | 0.9989x | -0.06504% | 未通过两轮 |
+| D | [q10_stripe](../../experiments/src/controls/q10_stripe.cu) | single | 6015.5 | 6010.1 | +0.064% | 1.0006x | - | 主测收益不足 |
+| E | [q11_scalar_b](../../experiments/src/controls/q11_scalar_b.cu) | single | 6015.5 | 6530.8 | -8.575% | 0.9210x | - | 有回退 |
+| F | [panel_b](../../experiments/report/reselection/patches/panel_b.patch) | single | 6015.5 | 6144.1 | -2.147% | 0.9790x | - | 有回退 |
+| G | [unroll_two](../../experiments/report/reselection/patches/unroll_two.patch) | single | 6015.5 | 6167.7 | -2.539% | 0.9752x | - | 有回退 |
+| H | [block_b](../../experiments/report/reselection/patches/block_b.patch) | single | 6015.5 | 6164.5 | -2.486% | 0.9757x | - | 有回退 |
 
-**选择** 五项均未达标. D 改善缓存复用却几乎没有节时. 下一版切换实现和 B 布局, 另做同卡配对.
+**选择** 八项均未过线. D 提高缓存命中率, 整核节时只有 0.064%. C 首轮换序不稳定, 换输入后两序均回退, 不入选.
 
 ## 3. 协同优化
 
-F 为将稳态等待放宽到 wait_group 1. 双槽只有一个待完成的组, 直接放宽可能过早读取. 因而与 B 的三槽一起检验.
+I 表示允许一组拷贝在途, 双槽下不能在消费前保证就绪. J 表示 WGMMA SS. 原 B 行跨度 136 个 half, 相邻 K 行相隔 17 个 16 B 向量. MN-major 描述符块内只支持 1、2、4 或 8 个向量的间隔, 不能原样保留. F 和 H 是两种可独立验证的共享布局. J 的 warpgroup 分工、同步和片段写回随指令布局改变, 不另调 CTA 或 K 分块.
 
-### B+F. 三槽并允许一组在途
+### B+I. 三槽与延迟等待
 
-**观察** 本版长依赖占 1.178%, 屏障占 23.339%. B 增加缓冲却仍要求所有组完成.
+**观察** 屏障等待 23.434%, 长依赖 1.180%.
 
-**分析** 三槽可保留最新的一组在途, 同时保证更早的消费槽就绪. [q08 的直接基线](../../experiments/report/controls/q07_slots3.md)是 q07_slots3, 相对它的改善未能抵消三槽开销.
+**分析** 允许一组在途需要第三个安全槽, 多占共享内存.
 
-**策略** 在[本版循环](../next_a.cu#L91)改为三槽并在稳态等待至多一组未完成, 尾段仍排空. 下表直接比较 next_a 和 q08, 两组输入均回退.
+**策略** 对照[本版代码](../next_a.cu#L91), 稳态等待至多一组在途, 尾段排空. 原直接基线是 q07, 此处对 next_a 重配.
 
-基线 `next_a` / B+F `q08_wait1`
+基线 `next_a`, 优化版 `q08_wait1`. NCU 独立采集.
 
 | 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
 |---|---:|---:|
 | Dynamic Shared Memory(动态共享内存, KiB/CTA) | 33 | 49.5 |
-| Long Scoreboard(长依赖等待) | 1.178% | 2.703% |
-| Barrier(屏障等待) | 23.339% | 7.642% |
-| HMMA FP16(稠密路径持续峰值, elapsed) | 95.416% | 90.488% |
+| Long Scoreboard(长依赖等待) | 1.180% | 2.695% |
+| Barrier(屏障等待) | 23.434% | 7.604% |
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 90.537% |
+
+### F+J. 128 B swizzle 面板与 WGMMA SS
+
+**观察** HMMA 已达 95.439%, 每线程 82 个寄存器, 动态指令 409.289 百万条.
+
+**分析** 显式寄存器片段加载仍占资源. 共享描述符可减少发射次数, 代价是 warpgroup 同步.
+
+**策略** 对照[本版代码](../next_a.cu#L75), B 改用128 B swizzle 面板, 两个 warpgroup 沿 M 分工, 直接从共享内存发射 SS.
+
+基线 `next_a`, 优化版 `wgmma_panel`. NCU 独立采集.
+
+| 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
+|---|---:|---:|
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 0% |
+| HGMMA FP16(稠密路径持续峰值, elapsed) | 0% | 91.556% |
+| Warp Instructions(动态 warp 指令, 百万条) | 409.289 | 185.336 |
+| Registers per Thread(寄存器/线程) | 82 | 58 |
+| Achieved Occupancy(实测活跃 warp 占比) | 24.628% | 48.478% |
+| Barrier(屏障等待) | 23.434% | 90.249% |
+
+### H+J. 8x8 交错块与 WGMMA SS
+
+**观察** HMMA 已达 95.439%, 每线程 82 个寄存器, 动态指令 409.289 百万条.
+
+**分析** 显式寄存器片段加载仍占资源. 共享描述符可减少发射次数, 代价是 warpgroup 同步.
+
+**策略** 对照[本版代码](../next_a.cu#L75), B 改用8x8 交错块, 两个 warpgroup 沿 M 分工, 直接从共享内存发射 SS.
+
+基线 `next_a`, 优化版 `wgmma_block`. NCU 独立采集.
+
+| 指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值 |
+|---|---:|---:|
+| HMMA FP16(稠密路径持续峰值, elapsed) | 95.439% | 0% |
+| HGMMA FP16(稠密路径持续峰值, elapsed) | 0% | 84.958% |
+| Warp Instructions(动态 warp 指令, 百万条) | 409.289 | 183.632 |
+| Registers per Thread(寄存器/线程) | 82 | 58 |
+| Achieved Occupancy(实测活跃 warp 占比) | 24.628% | 49.36% |
+| Barrier(屏障等待) | 23.434% | 21.965% |
 
 ### 组合结果
 
-| 组合 | 技术 | 耗时 (us) | 相对本版加速比 | 历史节时 | 去向或判定 |
-|---|---|---:|---:|---:|---|
-| B+F | [q08_wait1](../../experiments/src/controls/q08_wait1.cu) | 6331.6 | 0.950x | -5.289% | 有回退 |
+| 方向 | 源码或补丁 | 批次 | 基线 us | 候选 us | G | 加速比 | 复测 G | 结论 |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| B+I | [q08_wait1](../../experiments/src/controls/q08_wait1.cu) | single | 6015.5 | 6333.6 | -5.298% | 0.9497x | - | 有回退 |
+| F+J | [wgmma_panel](../wgmma_panel.cu) | combo | 6009.7 | 4180.2 | +30.444% | 1.4377x | +30.50488% | 进入主线 |
+| H+J | [wgmma_block](../../experiments/report/reselection/patches/wgmma_block.patch) | combo | 6009.7 | 4539.2 | +24.487% | 1.3243x | +24.65110% | 两轮过线 |
 
-**选择** 无过线组合.
+**选择** F+J 在合规组合中两轮领先, 进入 [wgmma_panel](wgmma_panel.md). 撤掉 J 后, combo 同批的 F 和 H 分别回退约 2.16% 和 2.51%. 仅保留 J 无合法原布局, 不虚构计时.
 
-**下一版** [mma_prepacked](mma_prepacked.md) 相对本版的配对加速比为 0.850x, 节时 -17.59176%, 新输入复测 -17.61170%. 这是实现切换, 未通过性能准入. [配对证据](../../experiments/report/mainline/mma_prepacked.md).
+**旧分支** [mma_prepacked](../../experiments/report/intermediate/mma_prepacked.md) 回退, 已归档. consumer_unroll 对本版复测仅节时 0.986%. wgmma_wide 同场略快, 但需要 B 预排并同时改变 CTA、warp 分块、流水和指令, 超出三项. 不继承旧分支加速比.
+
+[实测明细、反向消融和预排分支](../../experiments/report/reselection/README.md)
 
 ## 4. NCU 详细指标
 

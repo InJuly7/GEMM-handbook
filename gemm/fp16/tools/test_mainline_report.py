@@ -3,7 +3,7 @@ import re
 from unittest import TestCase
 from unittest.mock import patch
 
-from lineage import BATCHES, HISTORY, MAINLINE, PLAN, ROUTE_BASE, CAPTURE, ORIGINAL_BASE
+from lineage import BATCHES, EXTRA, HISTORY, MAINLINE, PLAN, ROUTE_BASE, CAPTURE, ORIGINAL_BASE
 from mainline_lessons import LESSONS
 from mainline_report import ARCHIVED, FRESH, RECORDS, Capture, route_pair, validation_results
 from report import ARCHIVE, PAGES, ROUTE, main
@@ -13,7 +13,7 @@ class PublishedLessons(TestCase):
     def test_route_and_page_agree(self):
         rows = [line.split("|")[1:-1] for line in ROUTE.read_text().splitlines() if line.startswith("| [")]
         self.assertEqual(len(rows), len(MAINLINE))
-        self.assertEqual(LESSONS.keys(), HISTORY.keys() | MAINLINE.keys())
+        self.assertEqual(LESSONS.keys(), HISTORY.keys() | MAINLINE.keys() | EXTRA.keys())
         for i, ((name, src), row) in enumerate(zip(MAINLINE.items(), rows), 1):
             page = PAGES[name].read_text()
             self.assertIn(f"({src.stem}.md)", row[0])
@@ -30,7 +30,7 @@ class PublishedLessons(TestCase):
                 self.assertIn("```diff", page)
 
     def test_one_measured_table_per_candidate_and_one_folded_detail(self):
-        for n in HISTORY | MAINLINE:
+        for n in HISTORY | EXTRA | MAINLINE:
             page = PAGES[n].read_text()
             body, detail = page.split("<details>")
             detail, _ = detail.split("</details>")
@@ -92,15 +92,15 @@ class PublishedLessons(TestCase):
                 with self.assertRaisesRegex(ValueError, "independent validation changed"):
                     validation_results(path)
 
-    def test_adjacent_switch_is_measured_but_not_promoted(self):
-        from transition import Switch, read_pair
-        edge = Switch()
+    def test_prepack_is_only_a_failed_control(self):
+        from transition import FailedPrepack, read_pair
+        edge = FailedPrepack()
         self.assertLess(edge.speed, 1)
         self.assertFalse(edge.passed)
-        self.assertEqual(ROUTE_BASE[edge.b.name], edge.a.name)
-        self.assertEqual(ROUTE_BASE["m03_unroll"], edge.b.name)
-        self.assertIn("[下一版](mma_prepacked.md)", PAGES[edge.a.name].read_text())
-        self.assertIn("[下一版](consumer_unroll.md)", PAGES[edge.b.name].read_text())
+        self.assertNotIn(edge.b.name, ROUTE_BASE)
+        self.assertNotIn("m03_unroll", MAINLINE)
+        self.assertIn("[下一版](wgmma_panel.md)", PAGES[edge.a.name].read_text())
+        self.assertIn("失败实验", PAGES[edge.b.name].read_text())
         for result in (edge.results, edge.confirmation):
             for case in ("uniform", "integer"):
                 self.assertLess(result[case][2], -result[case][3])
@@ -108,7 +108,7 @@ class PublishedLessons(TestCase):
         self.assertIn("未通过性能准入", record)
         self.assertIn(edge.fresh["G"], record)
         with patch("pathlib.Path.read_bytes", return_value=b"changed"):
-            with self.assertRaisesRegex(ValueError, "changed implementation-switch"):
+            with self.assertRaisesRegex(ValueError, "changed negative control"):
                 read_pair()
 
     def test_historical_pass_alone_cannot_promote_12(self):

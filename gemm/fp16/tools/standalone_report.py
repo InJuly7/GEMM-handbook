@@ -8,7 +8,7 @@ from statistics import median
 from check import ADMISSION, CASES, TAGS
 from experiment_metadata import header
 from kda_details import LABELS as PRESET
-from lineage import SWITCH, BASE, HISTORY, MAINLINE, PLAN, ROUTE_BASE, inventory, path_for
+from lineage import FAILED_PREPACK, BASE, HISTORY, MAINLINE, PLAN, inventory, path_for
 from report import FIELDS, INDEX, PAGES, UPSTREAM, save, save_index, value
 from standalone import kernel_name, verify_source, verify_sources
 
@@ -25,6 +25,8 @@ def read_snapshot(path):
 
 DATA = read_snapshot(DIRECTORY / "measurements.json")
 ROWS = DATA["entries"]
+ARCHIVE_BASE = dict(m00_base="p15_next_a", m03_unroll="m00_base", wgmma_wide="m03_unroll",
+                    m07_ss="wgmma_wide", m08_stream="m07_ss")
 
 
 def capture(n):
@@ -74,7 +76,7 @@ class Edge:
         self.passed = decision.startswith("主测提速")
         self.status = "初测通过, 未独立复测" if self.passed else decision.split(",")[0]
         self.fresh = None
-        if ROUTE_BASE.get(y) == x:
+        if ARCHIVE_BASE.get(y) == x:
             self.confirmation, independent = evaluate("confirm", x, y)
             if not self.passed or not independent.startswith("主测提速"):
                 raise ValueError(f"retained edge failed: {x} -> {y}")
@@ -157,6 +159,8 @@ def build(track):
             render(n)
         else:
             rows[n] = experiment(track, n, spec)
+    if track == "humming":
+        render("wgmma_wide")
     lines = INDEX[track].read_text().splitlines()
     save_index(track, lines[:next(i for i, line in enumerate(lines) if line.startswith("| ["))], rows)
 
@@ -212,31 +216,31 @@ COMBOS = [
 ]
 
 
-def mainline_edge(x, y):
-    if (x, y) == SWITCH:
-        from transition import Switch
-        return Switch()
+def archived_edge(x, y):
+    if (x, y) == FAILED_PREPACK:
+        from transition import FailedPrepack
+        return FailedPrepack()
     return Edge(x, y)
 
 
 def render(n):
     from mainline_lessons import LESSONS, CANDIDATES, WGMMA_OPTION
-    from mainline_report import NEXT, RECORDS, details, performance, delta, name_of
+    from mainline_report import RECORDS, details, performance, delta, name_of
     c = capture(n)
     folder = PAGES[n].parent
     plan = PLAN["humming"]
-    parent = ROUTE_BASE[n] if n in MAINLINE else plan[n]["parent"]
-    previous = mainline_edge(parent, n) if parent != "-" else None
-    switch = (parent, n) == SWITCH
-    if switch:
+    parent = ARCHIVE_BASE[n] if n in ARCHIVE_BASE else plan[n]["parent"]
+    previous = archived_edge(parent, n) if parent != "-" else None
+    failed_control = (parent, n) == FAILED_PREPACK
+    if failed_control:
         c = previous.b
     lesson = LESSONS[n]
     page = performance(c, lesson, previous, "humming")
     info = f"[独立 CUDA 版]({relpath(DIRECTORY / 'README.md', folder)})重新编译并采样. "
-    if switch:
-        info = (f"**实现切换** 以 `next_a` 为基线, 同卡实测节时 {previous.g:+.5%}, 新输入复测 {previous.fresh['G']}. "
-                "小整数保护组也回退. 仅计 GEMM, 不计 B 预排. 本步不计入单项或协同优化. "
-                "[正逆序和 A/A](../../experiments/report/mainline/mma_prepacked.md).")
+    if failed_control:
+        info = (f"**失败实验** 以 `next_a` 为基线, 同卡实测节时 {previous.g:+.5%}, 新输入复测 {previous.fresh['G']}. "
+                "小整数保护组也回退. 仅计 GEMM, 不计 B 预排. 该多变量改写已撤出主线. "
+                "[正逆序和 A/A](../mainline/mma_prepacked.md).")
     elif previous:
         info += f"本步节时 {previous.g:+.5%}. "
         if previous.fresh:
@@ -244,11 +248,11 @@ def render(n):
         else:
             info += f"直接基线初测判定为 {previous.status}."
     if n not in MAINLINE:
-        info += " **归档原因** 保留原始筛选与既定阅读顺序. 这里按直接基线重新计时, 原筛选结果见[历史记录](README.md)."
+        info += " **归档原因** 预排分支超过本轮独立变量上限或未过线. 本页加速比仅对应页首配对基线. 现行路线与候选比较见 [next_a 重选](../reselection/README.md)."
     page[6:6] = [info.rstrip(), ""]
     if previous:
         page += ["", *delta(previous, lesson)]
-    if switch:
+    if failed_control:
         page += ["", "**计时范围** 上表两版耗时和吞吐来自本次同卡配对, NCU 复用各自指令编码一致的归档. "
                  "下方候选和下一步均使用独立版 cp 批次, 该批本版耗时 "
                  f"{capture(n).us:.1f} us. 各步 G 只在本步同批计算."]
@@ -278,36 +282,36 @@ def render(n):
                  "## 3. 协同优化", "", "A 常驻, B 宽 CTA, C 宽 warp, D WGMMA SS. 每组直接对本版计时, 不相加单项节时."]
         lines, extra = options(c, COMBOS, True)
         pairs.extend(extra)
-        page += lines + ["", "**选择** 保留 B+C+D. 其计算代码与 [c01_no_grid](../../experiments/report/controls/c01_no_grid.md) 一致, "
+        page += lines + ["", "**选择** 历史选择为 B+C+D. 其计算代码与 [c01_no_grid](../controls/c01_no_grid.md) 一致, "
                          "这里独立编译 wgmma_wide 并复测. 下一步才只改变常驻调度."]
     elif n == "m00_base":
-        page += ["", "**选择** B 预排单项在新实现中已过初测线. 本轮保留既定三项整步, "
-                 "不把旧版的筛选结论用于新实现. 分步见 [B 预排](../../experiments/report/intermediate/18_flat_b.md)."]
+        page += ["", "**选择** B 预排单项在新实现中已过初测线. 历史路线使用既定三项整步, "
+                 "不把旧版的筛选结论用于新实现. 分步见 [B 预排](../intermediate/18_flat_b.md)."]
     elif n == "m07_ss":
-        page += ["", "**选择** Stream-K 通过两轮准入. [c02_no_wide](../../experiments/report/controls/c02_no_wide.md) "
+        page += ["", "**选择** Stream-K 通过两轮准入. [c02_no_wide](../controls/c02_no_wide.md) "
                  "同时改变 warp 分块与组内写回, 不计入单项."]
     elif n == "m08_stream":
         page += ["", "**选择** A 到 F 没有单项通过. 本轮未采集同基线组合. "
-                 "[旧模板版的方形 Stream-K](../../experiments/report/mainline/validation.md) 相对当时终点节时 0.63570%, "
-                 "该结果只作历史记录. 保留 stream_k 终点."]
+                 "[旧模板版的方形 Stream-K](../mainline/validation.md) 相对当时终点节时 0.63570%, "
+                 "该结果只作历史记录. 该分支已归档."]
     elif n not in MAINLINE:
         page += ["", "**选择** 本页保留直接对照, 不重新排序主线. " + f"A 判定为{pairs[0].status}."]
-    if n in NEXT:
-        target = NEXT[n]
-        step = Edge(n, target)
-        if target not in [p.b.name for p in pairs]:
-            pairs.append(step)
-        page += ["", f"**保留路线** 下一步 [{name_of(target)}]({name_of(target)}.md), "
-                 f"节时 {step.g:+.5%}, 加速 {step.speed:.3f}x, 新输入独立复测 {step.fresh['G']}."]
+    for target, baseline in ARCHIVE_BASE.items():
+        if n == baseline:
+            step = Edge(n, target)
+            if target not in [p.b.name for p in pairs]:
+                pairs.append(step)
+            page += ["", f"**历史分支** [{name_of(target)}]({name_of(target)}.md) 对本版节时 {step.g:+.5%}, "
+                     f"加速 {step.speed:.3f}x, 仅用于解释原分支."]
     record = RECORDS / PAGES[n].name
     page += ["", f"[计时证据与代码指纹]({relpath(record, folder)})", "",
              f"## {4 if n == 'm03_unroll' else 3}. NCU 详细指标", "", *details(c)]
     save(PAGES[n], page)
     lines = [f"# {name_of(n)} / 单文件复测", "", f"[报告]({relpath(PAGES[n], RECORDS)}) / [源码]({relpath(c.src, RECORDS)})",
              "", *proof(c)]
-    if switch:
+    if failed_control:
         lines[4:4] = [
-            "## 相邻版本实测", "",
+            "## 失败实验实测", "",
             "[计时原始批均值](transition.json) / [复测脚本](../../../tools/transition.sh) / [校验与复算](../../../tools/transition.py)", "",
             "两版均为交付源码, H20-3e 同一张卡, CUDA 12.8.93. primary 用原种子 0x12345678 和 0x9abcdef0, "
             "confirm 仅替换为 0x51ab03f7 和 0xc26ed941 后重编. 两轮均核对整数逐项相等、随机相对 L2 不超过 0.02. "
@@ -316,7 +320,7 @@ def render(n):
             "每版原输入与新输入的目标指令分别与其 NCU 归档一致. 下方 cp 批仅用于后续候选和下一步比较. "
             "原始日志见 `codex-output/fp16-transition-KmSwZZ2P/timing/{primary,confirm}/`.", "",
             *previous.evidence(), "## 独立版采样与后续比较", ""]
-    for pair in ([previous] if previous and not switch else []) + pairs:
+    for pair in ([previous] if previous and not failed_control else []) + pairs:
         lines += pair.evidence()
     lines += ["[原始筛选与复测](validation.md)仅对应改写前的模板版. 完整历史报告和代码见单文件采样说明中的 before 目录."]
     save(record, lines)

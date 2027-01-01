@@ -120,7 +120,7 @@ def verify(track, root, timing_only=False):
     main_only = track == "mainline"
     if main_only:
         # Validate the original sources by family, but pair the current route in
-        # one pass. Both sides of the implementation switch live in this run.
+        # one pass.
         for batch in BATCHES:
             checked_batch(batch)
         files = inventory("mainline")
@@ -144,7 +144,7 @@ def verify(track, root, timing_only=False):
         keys.add((family, spec["point"]))
         if main_only:
             parent = ROUTE_BASE[name]
-            strategy = ROUTE[name].get("kind") or "+".join(ROUTE[name]["strategies"]) or "baseline"
+            strategy = "+".join(ROUTE[name]["strategies"]) or "baseline"
         require(s.count("int main(") == 1 and '#include "' not in s, src)
         d = out / name
         measured = (d / "source.sha").read_text().split()[0]
@@ -156,6 +156,9 @@ def verify(track, root, timing_only=False):
         require("code for sm_90a" in sass, src)
         if family in ("humming", "experiments"):
             verify_product(src, sass)
+        if family == "native":
+            require(all(k in sass for k in ("gemm_fp16_" + name, "HGMMA.", "LDGSTS.", "STG."))
+                    and "LDSM." not in sass, name)
         if family == "leet" and timing_only:
             leet_lineage.verify_product(src, sass)
         runs[name] = {t: read_trial(d / f"{t}.log") for t in TAGS}
@@ -192,6 +195,9 @@ def verify(track, root, timing_only=False):
                 require(coverage["kernel"].startswith(kernel_name(src) + "("), name)
             else:
                 grid, threads = (4096 if name in ("l00_thread4", "p00_thread4") else 2048), 256
+                if family == "native":
+                    grid = 312 if name in ("grid_312", "stream_64") else 2048
+                    require(coverage["kernel"].startswith("gemm_fp16_" + name + "("), name)
                 require("gemm" in coverage["kernel"], name)
             require(metrics["launch__grid_size"] == grid and metrics["launch__block_size"] == threads, name)
         rows[name] = row

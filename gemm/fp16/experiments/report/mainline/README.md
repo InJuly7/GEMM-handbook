@@ -24,15 +24,19 @@
 | [14_slots](14_slots.md) | p13_slots | p12_async_a | p12_async_a | finalL | -3.13571% | -3.23824% | 归档, 历史未过线 |
 | [15_pingpong](15_pingpong.md) | p14_pingpong | p13_slots | p12_async_a | finalL | -2.69258% | -2.68578% | 归档, 历史未过线 |
 | [next_a](next_a.md) | p15_next_a | p14_pingpong | p12_async_a | finalL | +5.29115% | +5.28996% | 保留 |
-| [mma_prepacked](mma_prepacked.md) | m00_base | - | - | humming | - | - | 历史批首, [现行配对](../mainline/mma_prepacked.md) |
-| [18_flat_b](18_flat_b.md) | m01_flat | m00_base | m00_base | humming | +0.84882% | +0.72788% | 归档, 历史未过线 |
-| [19_three_stages](19_three_stages.md) | m02_ring | m01_flat | m00_base | humming | +0.81772% | +0.72753% | 归档, 历史未过线 |
-| [consumer_unroll](consumer_unroll.md) | m03_unroll | m02_ring | m00_base | humming | +2.54745% | +2.46143% | 保留 |
-| [21_persistent](21_persistent.md) | m04_persistent | m03_unroll | m03_unroll | humming | -0.43927% | -0.34208% | 归档, 历史未过线 |
-| [22_cta_64x256](22_cta_64x256.md) | m05_cta | m04_persistent | m03_unroll | humming | -3.03895% | -2.69086% | 归档, 历史未过线 |
-| [23_warp_n64](23_warp_n64.md) | m06_warp | m05_cta | m03_unroll | humming | -1.31473% | -1.17379% | 归档, 历史未过线 |
-| [wgmma_persistent](wgmma_persistent.md) | m07_ss | m06_warp | m03_unroll | humming | +31.59165% | +31.59260% | 保留 |
-| [stream_k](stream_k.md) | m08_stream | m07_ss | m07_ss | humming | +2.27429% | +2.78306% | 保留 |
+| [mma_prepacked](mma_prepacked.md) | m00_base | - | - | humming | - | - | 归档, 历史批首, [失败配对](../mainline/mma_prepacked.md) |
+| [18_flat_b](18_flat_b.md) | m01_flat | m00_base | m00_base | humming | +0.84882% | +0.72788% | 归档, 预排分支 |
+| [19_three_stages](19_three_stages.md) | m02_ring | m01_flat | m00_base | humming | +0.81772% | +0.72753% | 归档, 预排分支 |
+| [consumer_unroll](consumer_unroll.md) | m03_unroll | m02_ring | m00_base | humming | +2.54745% | +2.46143% | 归档, 预排分支 |
+| [21_persistent](21_persistent.md) | m04_persistent | m03_unroll | m03_unroll | humming | -0.43927% | -0.34208% | 归档, 预排分支 |
+| [22_cta_64x256](22_cta_64x256.md) | m05_cta | m04_persistent | m03_unroll | humming | -3.03895% | -2.69086% | 归档, 预排分支 |
+| [23_warp_n64](23_warp_n64.md) | m06_warp | m05_cta | m03_unroll | humming | -1.31473% | -1.17379% | 归档, 预排分支 |
+| [wgmma_persistent](wgmma_persistent.md) | m07_ss | m06_warp | m03_unroll | humming | +31.59165% | +31.59260% | 归档, 预排分支 |
+| [stream_k](stream_k.md) | m08_stream | m07_ss | m07_ss | humming | +2.27429% | +2.78306% | 归档, 预排分支 |
 | [async_a](async_a.md) | a | p08_pad_b | p08_pad_b | screen | +2.39900% | +2.36240% | 新增 |
 | [matrix_b_async_a](matrix_b_async_a.md) | la | async_a | async_a | followup | +1.37384% | +1.37301% | 新增 |
-| [wgmma_wide](wgmma_wide.md) | wgmma_wide | m03_unroll | m03_unroll | cp | +29.95645% | +29.90124% | 新增 |
+| [wgmma_panel](wgmma_panel.md) | wgmma_panel | p15_next_a | p15_next_a | combo | +30.44385% | +30.50488% | 新增 |
+| [grid_312](grid_312.md) | grid_312 | wgmma_panel | wgmma_panel | schedule | +4.02483% | +4.31892% | 新增 |
+| [stream_64](stream_64.md) | stream_64 | grid_312 | grid_312 | limits | +2.63452% | +2.27553% | 新增 |
+
+原 25 版外另有 [wgmma_wide](../intermediate/wgmma_wide.md), [预排分支与现行路线的直接对照](../reselection/README.md).

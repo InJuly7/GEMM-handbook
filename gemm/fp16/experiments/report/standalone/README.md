@@ -2,7 +2,7 @@
 
 [主线及加速比](../../../mainline/report/README.md) / [对照](../controls/README.md) / [还原路径](../restore/README.md) / [批均值和指标](measurements.json)
 
-5 个主线, 5 个归档中间版, 9 个对照和 35 个还原实验均只使用 CUDA SDK 和标准库. 每个文件第 4 行给出空目录中的编译和运行命令. 例如复制 [stream_k.cu](../../../mainline/stream_k.cu) 后执行
+10 个归档中间版, 9 个对照和 35 个还原实验均只使用 CUDA SDK 和标准库. 每个文件第 4 行给出空目录中的编译和运行命令. 例如复制 [stream_k.cu](../../src/intermediate/stream_k.cu) 后执行
 
 ```bash
 nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a stream_k.cu -lcublas -o bench
@@ -11,11 +11,11 @@ nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a stream_k.cu -lcublas -o bench
 
 入口名采用 `gemm_fp16_<文件名去掉 .cu>`。例如 `stream_k.cu` 的入口为 `gemm_fp16_stream_k`，可在 NCU 中按策略名查找。实验保留文件名前缀，便于区分不同阶段的同类策略。
 
-用 Tensor Map 的版本还链接 `-lcuda`. 在 H20-3e 上用 CUDA 12.8 和驱动 580.105.08 验证. 主线沿用原有顺序, 只复核每步能否过线. 主线以外的单项初测不代表独立复测.
+用 Tensor Map 的版本还链接 `-lcuda`. 在 H20-3e 上用 CUDA 12.8 和驱动 580.105.08 验证. 本页保留预排分支历史, 单项初测不代表独立复测.
 
 ## 主线衔接
 
-[主线](../../../mainline/README.md)只有 thread_tile_4x8 一个起点. mma_prepacked 在 cp 批中排第一, 当前主线的上一版仍为 next_a. [两版专门配对](../mainline/mma_prepacked.md)实测 0.850x, 换输入仍回退. 下表 cp 和 confirm 中的 4 个优化步以 mma_prepacked → consumer_unroll 为第一步, 不含这次实现切换.
+[现行主线](../../../mainline/README.md)从 next_a 继续使用行主序 B. mma_prepacked 在 cp 批排第一, [对 next_a 单独配对](../mainline/mma_prepacked.md)为 0.850x, 换输入仍回退. 下表 cp 和 confirm 保留原分支内部四步, 五版相对 next_a 的直接计时见[重新筛选](../reselection/README.md).
 
 ## 来源与测量边界
 
@@ -25,14 +25,14 @@ nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a stream_k.cu -lcublas -o bench
 
 | 批次 | H20 卡号 | 使用范围 |
 |---|---:|---|
-| cp | 0 | 5 主线 + 5 中间版 + 9 对照 |
+| cp | 0 | 10 中间版 + 9 对照 |
 | restore | 1 | 35 个还原实验中使用 25 个, 其余 10 个以 reg 为准 |
 | reg | 3 | h09_roles 至 h12_stream 和 x01 至 x04. 同批重测 h08_tma_c 作为 h09_roles 的直接基线 |
-| confirm | 2 | 5 个主线换种子重编, 4 步独立复测 |
+| confirm | 2 | 原分支 5 版换种子重编, 4 步独立复测 |
 
 每个比较只用同一批次, 例如 h08_tma_c 到 x05_bounds 用 restore, 到 h09_roles 用 reg. 计时前后逐项核对 cuBLAS FP32 累加, 小整数完全相等, 随机相对 L2 上限 0.02, 检查锁复位. 常规种子 0x12345678 和 0x9abcdef0, 复测种子 0x76ab2953 和 0xf314bc8f. 每个进程 CUDA Event 预热 5 次, 7 批各 3 次. 正逆序的 14 批合并中位数为展示耗时. G 为两序节时率的均值, 加速比为 1 / (1 - G).
 
-N 取两版各自 A/A 逆序中位数与正序中位数之比偏离 1 的最大绝对值. 主测两序均须超过 N, G 至少 max(1%, 2N), 保护输入按自身噪声检查回退. [生成器](../../../tools/standalone_report.py)校验快照 SHA-256, 从批均值逐步调用准入规则. 每步主线的两轮均须通过.
+N 取两版各自 A/A 逆序中位数与正序中位数之比偏离 1 的最大绝对值. 主测两序均须超过 N, G 至少 max(1%, 2N), 保护输入按自身噪声检查回退. [生成器](../../../tools/standalone_report.py)校验快照 SHA-256, 从批均值逐步调用准入规则. 当时四步配对的结果只描述原分支.
 
 ## 复核
 

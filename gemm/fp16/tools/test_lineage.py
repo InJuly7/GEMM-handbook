@@ -3,7 +3,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from experiment_metadata import header, legacy_sources, parse, record, source_root, validate
-from lineage import BASE, BATCHES, HISTORY, MAINLINE, PLAN, CAPTURE, ORIGINAL_BASE, ROUTE, TRACKS, inventory, path_for, verify_historical_threshold
+from lineage import BASE, BATCHES, HISTORICAL_KEPT, HISTORY, MAINLINE, PLAN, CAPTURE, ORIGINAL_BASE, ROUTE, TRACKS, inventory, path_for, verify_historical_threshold
 
 
 def edge(a, b):
@@ -94,8 +94,8 @@ class MainlineTest(TestCase):
     def test_semantic_files_preserve_measurement_identifiers(self):
         files = inventory("mainline")
         self.assertEqual(list(files), list(MAINLINE))
-        kept = [*range(1, 10), 13, 16, 17, 20, 24, 25]
-        self.assertEqual(len(files), 18)
+        kept = [*range(1, 10), 13, 16]
+        self.assertEqual(len(files), 16)
         self.assertEqual([int(CAPTURE[n][:2]) for n in files if n in HISTORY], kept)
         self.assertTrue(all(not p.name[0].isdigit() for p in files.values()))
         self.assertEqual(len(HISTORY), 25)
@@ -114,21 +114,21 @@ class MainlineTest(TestCase):
             self.assertEqual(specs[name]["parent"], parent)
             self.assertEqual(ORIGINAL_BASE[name], retained)
             parent = name
-            if name in MAINLINE:
+            if name in HISTORICAL_KEPT:
                 retained = name
 
     def test_each_retained_step_respects_handbook_and_variable_limit(self):
         from audit_route import verify_route, HANDBOOK
         verify_route(catalog=(HANDBOOK / "curriculum.json").exists())
-        counts = [len(row["points"]) for row in ROUTE.values() if not row.get("kind")]
+        counts = [len(row["points"]) for row in ROUTE.values()]
         self.assertEqual([n for n in MAINLINE if ROUTE[n]["base"] == "-"], ["p00_thread4"])
-        self.assertEqual([n for n in MAINLINE if ROUTE[n].get("kind")], ["m00_base"])
-        self.assertEqual(ROUTE["m00_base"]["base"], "p15_next_a")
+        self.assertEqual([n for n in MAINLINE if ROUTE[n].get("kind")], [])
+        self.assertEqual(ROUTE["wgmma_panel"]["base"], "p15_next_a")
         for bad in (dict(base="-"), dict(kind="optimization"), dict(points=["flat-b"])):
-            with patch.dict(ROUTE["m00_base"], **bad), self.assertRaises(ValueError):
+            with patch.dict(ROUTE["wgmma_panel"], **bad), self.assertRaises(ValueError):
                 verify_route()
-        self.assertEqual([counts.count(x) for x in range(4)], [1, 12, 1, 3])
-        with patch.dict(ROUTE["m07_ss"], base="m03_unroll"):
+        self.assertEqual([counts.count(x) for x in range(4)], [1, 11, 3, 1])
+        with patch.dict(ROUTE["stream_64"], base="m03_unroll"):
             with self.assertRaises(ValueError):
                 verify_route()
         with patch.dict(ROUTE["p12_async_a"], points=["async-b"]):

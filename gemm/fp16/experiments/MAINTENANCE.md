@@ -28,7 +28,7 @@ Humming 来源的 54 份程序均须能复制到空目录, 只用 CUDA SDK 与�
 | `direction` | 与清单的 `strategy` 一致. |
 | `change` | 写清哪里发生了什么变化. 结果和速度写在实验记录中. |
 
-例如 [c03_square](src/controls/c03_square.cu) 来自 [wgmma_persistent (历史 24_wgmma_ss)](../mainline/wgmma_persistent.cu), 实测对照是 [c02_no_wide](src/controls/c02_no_wide.cu). 不能把这次收益直接归给主线.
+例如 [c03_square](src/controls/c03_square.cu) 来自 [wgmma_persistent (历史 24_wgmma_ss)](src/intermediate/wgmma_persistent.cu), 实测对照是 [c02_no_wide](src/controls/c02_no_wide.cu). 不能把这次收益直接归给主线.
 
 ## 归档中间版
 
@@ -36,9 +36,9 @@ Humming 来源的 54 份程序均须能复制到空目录, 只用 CUDA SDK 与�
 
 [清单](../tools/coverage.json)的 `parent` 只记原始单步, `group` 标记 mainline 或 intermediate. 历史配对使用 `ORIGINAL_BASE`, `capture` 只用于追溯原名和复测表. [现行路线](../tools/route.json)另记批次, 上一保留版和可独立改变的变量. 新加入主线的分步实现与旧四批分开采集. 其消融补丁, 基线和计数见[分步核验](report/steps/README.md).
 
-当前 18 版仅 thread_tile_4x8 是起点. `batch` 表示来源, 不能重置主线基线. 旧批首 m00_base 的原始 parent 为 `-`, 当前基线为 p15_next_a. [相邻实测](report/mainline/mma_prepacked.md)只用同批同卡日志, 禁止拿旧批各自的中位数相除. 该实现切换在路线中标为 `implementation-switch`, 实测回退, 不分配优化点或手册策略.
+现行 16 版只从 thread_tile_4x8 起算. `batch` 不能重置基线, 不允许性能准入例外. 所有非起点都要有相邻的同批初测、换输入重编译复测及两轮保护组, 缺测或未过线立即拒绝发布. m00_base 的原始 parent 为 `-`, [对 next_a 的失败实验](report/mainline/mma_prepacked.md)独立归档. 新分支的[重选补丁与数据](report/reselection/README.md)按批次查找, 不改写旧采样. `original_group` 保留历史初筛分组.
 
-改主线时同时更新路线, 差分说明和复测证据. 用 `python3 -B gemm/fp16/tools/audit_route.py` 核对手册与源码, 同技术在 A/B 分开计, 每个优化步限一个单项或两至三个协同项. 只有重新核实原始数据后才更新对应的 `FRESH_SHA` 或 `step_trials.SIGNATURE`. 用 [report.py](../tools/report.py) 重建全部页面并核对 123 项. 不手改自动生成页.
+改主线时同时更新路线, 差分说明和复测证据. 用 `python3 -B gemm/fp16/tools/audit_route.py` 核对手册与源码, 同技术在 A/B 分开计, 每个优化步限一个单项或两至三个协同项. 只有重新核实原始数据后才更新对应的 `FRESH_SHA` , `step_trials.SIGNATURE` 或 `reselection.SIGNATURE`. 用 [report.py](../tools/report.py) 重建全部页面并核对 123 项. 不手改自动生成页.
 
 ## 独立历史
 

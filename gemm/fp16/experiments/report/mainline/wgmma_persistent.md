@@ -1,6 +1,6 @@
 # wgmma_persistent / 单文件复测
 
-[报告](../../../mainline/report/wgmma_persistent.md) / [源码](../../../mainline/wgmma_persistent.cu)
+[报告](../intermediate/wgmma_persistent.md) / [源码](../../src/intermediate/wgmma_persistent.cu)
 
 [单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_wgmma_persistent`, 采集 ID `m07_ss`, 计时 `cp`, NCU `ncu0/m07_ss.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
 

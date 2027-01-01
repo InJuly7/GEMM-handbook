@@ -12,9 +12,7 @@
   "matrix_b_async_a": {"batch": "leet", "base": "async_a", "points": ["ld-b"], "strategies": ["matrix-fragment-load"]},
   "p12_async_a": {"batch": "leet", "base": "matrix_b_async_a", "points": ["xor-a", "async-b"], "strategies": ["smem-swizzle", "async-copy"]},
   "p15_next_a": {"batch": "leet", "base": "p12_async_a", "points": ["slots2", "lookahead", "next-a"], "strategies": ["smem-double-buffer", "software-prefetch", "software-prefetch"]},
-  "m00_base": {"batch": "humming", "base": "p15_next_a", "kind": "implementation-switch", "points": [], "strategies": []},
-  "m03_unroll": {"batch": "humming", "base": "m00_base", "points": ["flat-b", "stages", "unroll-consumer"], "strategies": ["layout-transform", "multistage-pipeline", "loop-unroll"]},
-  "wgmma_wide": {"batch": "humming", "base": "m03_unroll", "points": ["cta", "warp", "ss"], "strategies": ["cta-tiling", "warp-mma-tiling", "tensor-core-dispatch"]},
-  "m07_ss": {"batch": "humming", "base": "wgmma_wide", "points": ["persistent"], "strategies": ["persistent-scheduling"]},
-  "m08_stream": {"batch": "humming", "base": "m07_ss", "points": ["work"], "strategies": ["work-partition"]}
+  "wgmma_panel": {"batch": "native", "base": "p15_next_a", "points": ["panel-b", "wgmma-ss"], "strategies": ["smem-swizzle", "tensor-core-dispatch"]},
+  "grid_312": {"batch": "native", "base": "wgmma_panel", "points": ["persistent"], "strategies": ["persistent-scheduling"]},
+  "stream_64": {"batch": "native", "base": "grid_312", "points": ["work", "limit"], "strategies": ["work-partition", "register-budget"]}
 }

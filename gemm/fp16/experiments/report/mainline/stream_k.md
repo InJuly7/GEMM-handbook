@@ -1,6 +1,6 @@
 # stream_k / 单文件复测
 
-[报告](../../../mainline/report/stream_k.md) / [源码](../../../mainline/stream_k.cu)
+[报告](../intermediate/stream_k.md) / [源码](../../src/intermediate/stream_k.cu)
 
 [单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_stream_k`, 采集 ID `m08_stream`, 计时 `cp`, NCU `ncu0/m08_stream.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
 

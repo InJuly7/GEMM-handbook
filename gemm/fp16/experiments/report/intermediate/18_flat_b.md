@@ -2,9 +2,9 @@
 
 **6598.3 us / 耗时为基线的 93.10% / 加速 1.074x** 预排与读址同时切换, 每个线程仍读 16 B.
 
-[场景路线](../../../mainline/report/README.md) / [原始直接基线](../../../mainline/report/mma_prepacked.md) / [本版源码](../../src/intermediate/18_flat_b.cu) / [原始顺序](README.md)
+[场景路线](../../../mainline/report/README.md) / [归档配对基线](mma_prepacked.md) / [本版源码](../../src/intermediate/18_flat_b.cu) / [原始顺序](README.md)
 
-[独立 CUDA 版](../standalone/README.md)重新编译并采样. 本步节时 +6.90002%. 直接基线初测判定为 初测通过, 未独立复测. **归档原因** 保留原始筛选与既定阅读顺序. 这里按直接基线重新计时, 原筛选结果见[历史记录](README.md).
+[独立 CUDA 版](../standalone/README.md)重新编译并采样. 本步节时 +6.90002%. 直接基线初测判定为 初测通过, 未独立复测. **归档原因** 预排分支超过本轮独立变量上限或未过线. 本页加速比仅对应页首配对基线. 现行路线与候选比较见 [next_a 重选](../reselection/README.md).
 
 ## 1. 当前 Kernel 性能
 
@@ -45,7 +45,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/18_flat_b.cu#L102)相对基线 [mma_prepacked](../../../mainline/mma_prepacked.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/18_flat_b.cu#L102)相对基线 [mma_prepacked](../../src/intermediate/mma_prepacked.cu) 的差分节选.
 
 ```diff
 @@ -102 +102 @@

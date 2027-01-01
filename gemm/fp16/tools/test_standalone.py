@@ -2,11 +2,11 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from lineage import MAINLINE, PLAN, ROUTE_BASE, inventory
+from lineage import MAINLINE, HISTORY, PLAN, inventory
 from mainline_report import details
-from report import PAGES, ROUTE
+from report import PAGES
 from standalone import kernel_name, verify_product, verify_source, verify_sources
-from standalone_report import DIRECTORY, ROWS, Edge, capture, mainline_edge, read_snapshot
+from standalone_report import DIRECTORY, ARCHIVE_BASE, ROWS, Edge, capture, archived_edge, read_snapshot
 from test_kda_details import table
 
 
@@ -25,21 +25,17 @@ class StandaloneTest(TestCase):
                 page = PAGES[n].read_text()
                 self.assertIn(f"{cap.us:.1f} us", page)
                 if n == "m00_base":
-                    self.assertIn(f"{mainline_edge(ROUTE_BASE[n], n).b.us:.1f} us", page.splitlines()[2])
+                    self.assertIn(f"{archived_edge(ARCHIVE_BASE[n], n).b.us:.1f} us", page.splitlines()[2])
 
     def test_direct_pairs_and_retained_confirmations(self):
         for track in ("humming", "experiments"):
             for n, spec in PLAN[track].items():
                 if spec["parent"] != "-":
                     Edge(spec["parent"], n)
-        rows = (ROUTE.parent.parent / "README.md").read_text().splitlines()
-        for n in MAINLINE.keys() & ROWS.keys():
-            parent = ROUTE_BASE[n]
-            if parent == "-":
-                continue
-            edge = mainline_edge(parent, n)
-            line, = (s for s in rows if f"]({MAINLINE[n].name})" in s)
-            self.assertIn(f"{edge.speed:.3f}x", line)
+        for n, parent in ARCHIVE_BASE.items():
+            edge = archived_edge(parent, n)
+            self.assertNotIn(n, MAINLINE)
+            self.assertIn(f"{edge.speed:.3f}x", PAGES[n].read_text().splitlines()[2])
             self.assertIn(edge.fresh["G"], PAGES[n].read_text())
         self.assertEqual(Edge("h08_tma_c", "h09_roles").batch, "reg")
         self.assertEqual(Edge("h08_tma_c", "x05_bounds").batch, "restore")
@@ -47,7 +43,7 @@ class StandaloneTest(TestCase):
     def test_non_sdk_includes_and_raw_or_renamed_ptx(self):
         for key, macro in (("m00_base", "HMMA16816"), ("m07_ss", "WGMMA_M64N64K16_F16F16F16"),
                            ("m00_base", "LDMATRIX_X4"), ("m00_base", "CP_ASYNC_CG")):
-            src = MAINLINE[key]
+            src = HISTORY[key]
             code = src.read_text()
             for bad in [code.replace(macro, "MY_MMA")] + [
                 code + "\n" + s for s in ('#include<humming/utils/all.cuh>', '#include "other.h"',

@@ -1,10 +1,10 @@
-# FP16 GEMM / 4096x8192x8192 均匀随机输入 / wgmma_wide / 宽 CTA, 宽 warp 与 WGMMA SS
+# FP16 GEMM / 4096x8192x8192 均匀随机输入 / 归档中间版 / wgmma_wide / 宽 CTA, 宽 warp 与 WGMMA SS
 
 **4172.2 us / 耗时为基线的 70.04% / 加速 1.428x** 扩大 CTA 与 warp 的 N 维, 四个 warp 共同发射 WGMMA SS.
 
-[场景路线](README.md) / [上一版](consumer_unroll.md) / [下一版](wgmma_persistent.md) / [本版源码](../wgmma_wide.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](../../../mainline/report/README.md) / [归档配对基线](consumer_unroll.md) / [本版源码](../../src/intermediate/wgmma_wide.cu) / [原始顺序](README.md)
 
-[独立 CUDA 版](../../experiments/report/standalone/README.md)重新编译并采样. 本步节时 +29.95645%. 新输入独立复测节时 +29.90124%, 通过.
+[独立 CUDA 版](../standalone/README.md)重新编译并采样. 本步节时 +29.95645%. 新输入独立复测节时 +29.90124%, 通过. **归档原因** 预排分支超过本轮独立变量上限或未过线. 本页加速比仅对应页首配对基线. 现行路线与候选比较见 [next_a 重选](../reselection/README.md).
 
 ## 1. 当前 Kernel 性能
 
@@ -22,14 +22,14 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
-**[执行分工](../wgmma_wide.cu#L79)** 2048 个 CTA 各算一个输出块. 128 个线程搬运和计算. 每 K32 每线程搬 2 个 A 和 8 个 B 的 16 B 向量, 每线程累加 128 个 FP16 元素. 4 个 warp 组成一个 warpgroup, 用共享内存描述符共同发射. 每 K32 沿 N 切 4 段, 沿 K 做 2 步, 共 8 条 WGMMA.
+**[执行分工](../../src/intermediate/wgmma_wide.cu#L79)** 2048 个 CTA 各算一个输出块. 128 个线程搬运和计算. 每 K32 每线程搬 2 个 A 和 8 个 B 的 16 B 向量, 每线程累加 128 个 FP16 元素. 4 个 warp 组成一个 warpgroup, 用共享内存描述符共同发射. 每 K32 沿 N 切 4 段, 沿 K 做 2 步, 共 8 条 WGMMA.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
 | Grid / Block | 2048x1x1 / 128x1x1 | 寄存器/线程 | 163 |
 | CTA Tile | 64x256x32 | SMEM/CTA | 93 KiB, 另有驱动保留 1 KiB |
-| [源码 Warp Tile](../wgmma_wide.cu#L17) | 64x64x32 | 实测 Occupancy | 12.486% |
-| [单条 WGMMA](../wgmma_wide.cu#L38) | 64x64x16 | Warpgroup Tile | 64x256x32 |
+| [源码 Warp Tile](../../src/intermediate/wgmma_wide.cu#L17) | 64x64x32 | 实测 Occupancy | 12.486% |
+| [单条 WGMMA](../../src/intermediate/wgmma_wide.cu#L38) | 64x64x16 | Warpgroup Tile | 64x256x32 |
 | Pipeline Stages | 3 | 计算路径 | HGMMA FP16 |
 
 耗时取正逆序共 14 个批均值的合并中位数. 节时 G 为两序各自按中位数计算的节时率均值. 耗时占比为 1 - G, 加速比为 1 / (1 - G).
@@ -40,13 +40,13 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 | 有效计算吞吐 (TFLOP/s) | 92.30 | 131.77 | 158.15 | 83.32% |
 | DRAM 读写带宽 (GB/s) | 570.61 | 436.71 | 4814.30 | 9.07% |
 
-吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/wgmma_wide.md)估算, HGMMA FP16 每 SM 每周期 1024 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
+吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../mainline/wgmma_wide.md)估算, HGMMA FP16 每 SM 每周期 1024 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 仅估算矩阵主数据, 忽略 scale 和工作区流量. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 3476.2 us, 访存 55.8 us, 下界 3476.2 us. 实际 DRAM 读写为最低量的 7.37 倍, 带宽仅占峰值 9.07%. 理想下界由计算决定, 实际还要检查取数和发射效率.
 
 ### 本版改了什么
 
-[本版关键代码](../wgmma_wide.cu#L36)相对基线 [consumer_unroll](../consumer_unroll.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/wgmma_wide.cu#L36)相对基线 [consumer_unroll](../../src/intermediate/consumer_unroll.cu) 的差分节选.
 
 ```diff
 @@ -17,2 +17,2 @@
@@ -82,7 +82,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 固定网格使一个 CTA 能处理多个输出块, 有机会摊薄启动和初始化开销. 2048 除以 156 仍余 20 块.
 
-**策略** 对照[本版代码](../wgmma_wide.cu#L17), 将 Grid 从 2048 改到 156, 复用现有调度循环. 检查资源驻留率和最后一轮的不均衡.
+**策略** 对照[本版代码](../../src/intermediate/wgmma_wide.cu#L17), 将 Grid 从 2048 改到 156, 复用现有调度循环. 检查资源驻留率和最后一轮的不均衡.
 
 基线 `wgmma_wide` / A `wgmma_persistent`
 
@@ -97,11 +97,13 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 | 方向 | 技术 | 耗时 (us) | 相对本版加速比 | 节时 G | 判定 |
 |---|---|---:|---:|---:|---|
-| A | [wgmma_persistent](../wgmma_persistent.cu) | 4059.2 | 1.028x | +2.747% | 独立复测通过 |
+| A | [wgmma_persistent](../../src/intermediate/wgmma_persistent.cu) | 4059.2 | 1.028x | +2.747% | 独立复测通过 |
 
-**保留路线** 下一步 [wgmma_persistent](wgmma_persistent.md), 节时 +2.74693%, 加速 1.028x, 新输入独立复测 +2.43520%.
+**选择** 本页保留直接对照, 不重新排序主线. A 判定为独立复测通过.
 
-[计时证据与代码指纹](../../experiments/report/mainline/wgmma_wide.md)
+**历史分支** [wgmma_persistent](wgmma_persistent.md) 对本版节时 +2.74693%, 加速 1.028x, 仅用于解释原分支.
+
+[计时证据与代码指纹](../mainline/wgmma_wide.md)
 
 ## 3. NCU 详细指标
 

@@ -67,6 +67,7 @@ class Step:
         self.confirmation, independent = evaluate("confirm", x, y)
         if not all(text.startswith("主测提速") for text in (decision, independent)):
             raise ValueError(f"{x} -> {y} failed screening or confirmation")
+        self.passed = self.confirmed = True
         self.g = float(self.results["uniform"][2])
         self.speed = 1 / (1 - self.g)
         self.fresh = {"G": f"{float(self.confirmation['uniform'][2]):+.5%}"}

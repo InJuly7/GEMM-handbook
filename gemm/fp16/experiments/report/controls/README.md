@@ -20,12 +20,12 @@
 | [q10_stripe](q10_stripe.md) | [next_a](../../../mainline/report/next_a.md) | [CTA 按 N 方向 2048 列分条](../../src/controls/q10_stripe.cu#L25) | 6.0092 | -0.01% / +0.09% | +0.039% | 对照 | 未稳定加速 |
 | [q11_scalar_b](q11_scalar_b.md) | [next_a](../../../mainline/report/next_a.md) | [双槽流水下改回手动拼装 B 片段](../../src/controls/q11_scalar_b.cu#L68) | 6.5277 | -8.63% / -8.49% | -8.558% | 对照 | 未稳定加速 |
 | [q12_only_b](q12_only_b.md) | [15_pingpong](../intermediate/15_pingpong.md) | [双槽流水中只提前读取 B 首片段](../../src/controls/q12_only_b.cu#L93) | 6.2428 | +4.25% / +4.26% | +4.252% | 对照 | 稳定加速 |
-| [c01_no_grid](c01_no_grid.md) | [wgmma_persistent](../../../mainline/report/wgmma_persistent.md) | [每块一个 CTA, 关闭常驻网格](../../src/controls/c01_no_grid.cu) | 4.1724 | -2.75% / -2.94% | -2.844% | 对照 | 有回退 |
-| [c02_no_wide](c02_no_wide.md) | [wgmma_persistent](../../../mainline/report/wgmma_persistent.md) | [WGMMA 的 warp N 改回 32](../../src/controls/c02_no_wide.cu) | 4.0501 | +0.35% / -0.33% | +0.007% | 对照 | 主测收益不足 |
+| [c01_no_grid](c01_no_grid.md) | [wgmma_persistent](../intermediate/wgmma_persistent.md) | [每块一个 CTA, 关闭常驻网格](../../src/controls/c01_no_grid.cu) | 4.1724 | -2.75% / -2.94% | -2.844% | 对照 | 有回退 |
+| [c02_no_wide](c02_no_wide.md) | [wgmma_persistent](../intermediate/wgmma_persistent.md) | [WGMMA 的 warp N 改回 32](../../src/controls/c02_no_wide.cu) | 4.0501 | +0.35% / -0.33% | +0.007% | 对照 | 主测收益不足 |
 | [c03_square](c03_square.md) | [c02_no_wide](c02_no_wide.md) | [WGMMA 采用 128 x 128, 保留 warp N32](../../src/controls/c03_square.cu) | 4.0541 | -0.22% / +0.34% | +0.062% | 对照 | 有回退 |
-| [c04_reuse](c04_reuse.md) | [stream_k](../../../mainline/report/stream_k.md) | [终点单独打开共享内存复用](../../src/controls/c04_reuse.cu) | 3.9553 | +0.25% / +0.37% | +0.305% | 对照 | 主测收益不足 |
-| [c05_no_flat](c05_no_flat.md) | [stream_k](../../../mainline/report/stream_k.md) | [终点改回连续 N x K 权重](../../src/controls/c05_no_flat.cu) | 4.5623 | -15.01% / -14.91% | -14.958% | 对照 | 有回退 |
-| [c06_no_unroll](c06_no_unroll.md) | [stream_k](../../../mainline/report/stream_k.md) | [终点关闭消费端展开](../../src/controls/c06_no_unroll.cu) | 4.0532 | -2.09% / -2.47% | -2.280% | 对照 | 有回退 |
-| [c07_advance](c07_advance.md) | [stream_k](../../../mainline/report/stream_k.md) | [终点只改用 B 指针步进](../../src/controls/c07_advance.cu) | 3.9490 | +0.47% / +0.52% | +0.495% | 对照 | 主测收益不足 |
-| [c08_permute](c08_permute.md) | [stream_k](../../../mainline/report/stream_k.md) | [终点只开启 B 列置换与对应逆映射](../../src/controls/c08_permute.cu) | 3.9595 | +0.21% / +0.26% | +0.235% | 对照 | 有回退 |
-| [c09_raster](c09_raster.md) | [stream_k](../../../mainline/report/stream_k.md) | [终点只开启 M 方向分组 36](../../src/controls/c09_raster.cu) | 3.9803 | +0.07% / -0.93% | -0.430% | 对照 | 有回退 |
+| [c04_reuse](c04_reuse.md) | [stream_k](../intermediate/stream_k.md) | [终点单独打开共享内存复用](../../src/controls/c04_reuse.cu) | 3.9553 | +0.25% / +0.37% | +0.305% | 对照 | 主测收益不足 |
+| [c05_no_flat](c05_no_flat.md) | [stream_k](../intermediate/stream_k.md) | [终点改回连续 N x K 权重](../../src/controls/c05_no_flat.cu) | 4.5623 | -15.01% / -14.91% | -14.958% | 对照 | 有回退 |
+| [c06_no_unroll](c06_no_unroll.md) | [stream_k](../intermediate/stream_k.md) | [终点关闭消费端展开](../../src/controls/c06_no_unroll.cu) | 4.0532 | -2.09% / -2.47% | -2.280% | 对照 | 有回退 |
+| [c07_advance](c07_advance.md) | [stream_k](../intermediate/stream_k.md) | [终点只改用 B 指针步进](../../src/controls/c07_advance.cu) | 3.9490 | +0.47% / +0.52% | +0.495% | 对照 | 主测收益不足 |
+| [c08_permute](c08_permute.md) | [stream_k](../intermediate/stream_k.md) | [终点只开启 B 列置换与对应逆映射](../../src/controls/c08_permute.cu) | 3.9595 | +0.21% / +0.26% | +0.235% | 对照 | 有回退 |
+| [c09_raster](c09_raster.md) | [stream_k](../intermediate/stream_k.md) | [终点只开启 M 方向分组 36](../../src/controls/c09_raster.cu) | 3.9803 | +0.07% / -0.93% | -0.430% | 对照 | 有回退 |

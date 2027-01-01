@@ -2,7 +2,7 @@
 
 **6549.6 us / 耗时为基线的 103.14% / 加速 0.970x** 共享内存翻倍, 仍逐块等待. 本步回退, 用于隔离双槽的容量代价.
 
-[场景路线](../../../mainline/report/README.md) / [原始直接基线](../../../mainline/report/dual_async.md) / [本版源码](../../src/intermediate/14_slots.cu) / [原始顺序](README.md)
+[场景路线](../../../mainline/report/README.md) / [归档配对基线](../../../mainline/report/dual_async.md) / [本版源码](../../src/intermediate/14_slots.cu) / [原始顺序](README.md)
 
 **归档原因** 与保留基线 [dual_async](../../../mainline/report/dual_async.md) 历史同批节时 -3.136%, 新输入[独立复测](../mainline/validation.md)节时 -3.23824%, 复测未过线. 本页开头和差分保留原始直接基线 `dual_async`, 下方候选只复原当时的实验.
 

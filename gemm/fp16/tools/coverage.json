@@ -405,8 +405,9 @@
         "cg"
       ],
       "mechanism": "连续 N×K 物理权重作为起点，与预排版保持相同的共享落点",
-      "group": "mainline",
-      "origin": "g00_transpose"
+      "group": "intermediate",
+      "origin": "g00_transpose",
+      "original_group": "mainline"
     },
     "m01_flat": {
       "file": "18_flat_b.cu",
@@ -448,8 +449,9 @@
         "reg"
       ],
       "mechanism": "展开消费者三级循环以减少动态索引，观察寄存器压力",
-      "group": "mainline",
-      "origin": "g04_unroll"
+      "group": "intermediate",
+      "origin": "g04_unroll",
+      "original_group": "mainline"
     },
     "m04_persistent": {
       "file": "21_persistent.cu",
@@ -505,8 +507,9 @@
         "shared"
       ],
       "mechanism": "SS 要求描述符、四 warp 发射及提交等待，寄存器归属和写回转置须匹配",
-      "group": "mainline",
-      "origin": "h03a_ss"
+      "group": "intermediate",
+      "origin": "h03a_ss",
+      "original_group": "mainline"
     },
     "m08_stream": {
       "file": "stream_k.cu",
@@ -520,8 +523,9 @@
         "atom"
       ],
       "mechanism": "前 13 轮整块调度，尾波 20 块按 K 拆分，使用普通写回发布首段和 half2 原子累加，完成后复位锁",
-      "group": "mainline",
-      "origin": "h11a_atomic"
+      "group": "intermediate",
+      "origin": "h11a_atomic",
+      "original_group": "mainline"
     },
     "c01_no_grid": {
       "parent": "m07_ss",

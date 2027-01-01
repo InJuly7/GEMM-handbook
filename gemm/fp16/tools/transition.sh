@@ -24,6 +24,7 @@ for batch in primary confirm; do
         path=$dir/$name
         mkdir "$path"
         src=gemm/fp16/mainline/$name.cu
+        if [[ $name == mma_prepacked ]]; then src=gemm/fp16/experiments/src/intermediate/$name.cu; fi
         if [[ "$batch" == primary ]]; then
             cp "$src" "$path/"
         else
