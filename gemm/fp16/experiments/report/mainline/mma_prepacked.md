@@ -2,11 +2,11 @@
 
 [报告](../../../mainline/report/mma_prepacked.md) / [源码](../../../mainline/mma_prepacked.cu)
 
-[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 采集 ID `m00_base`, 计时 `cp`, NCU `ncu0/m00_base.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667 FLOP/SM/周期.
+[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_mma_prepacked`, 采集 ID `m00_base`, 计时 `cp`, NCU `ncu0/m00_base.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667 FLOP/SM/周期.
 
 目标函数静态 SASS 为 HMMA ×32、LDGDEPBAR ×3、LDGSTS ×9、LDSM ×24、STG ×8.
 
-- 发布源码 SHA-256 `c927a23e3bea8a825046a10c5751e887d115ede734aca8761af68606a296f839`
+- 发布源码 SHA-256 `ee75e5b8ba1082e74ff197942d50e1c2d8a926f6d1befdf0b024d1660f899b25`
 - 采样源码 SHA-256 `52daedc5e25d73fb1eb7580098db4722bd93317185924fbc58129dd3ed7145a5`
 - 两版目标指令编码 SHA-256 均为 `f9eb4d8d9ec8a319069b26b928d5c9f35fcf3c40f336bf02678b03c3524407fd`
 - 改写前模板版目标指令编码 SHA-256 `2d48afe00767d3ba7379c522c346abd55f35647d2fe3ae06ca6f1d2f2462fdd3`

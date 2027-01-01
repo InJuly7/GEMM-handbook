@@ -14,6 +14,7 @@ from check import ADMISSION, CASES, TAGS, read_trial
 from kda_details import detail_rows, preset_rows
 import step_trials as trials
 import standalone_report as dense
+from standalone import kernel_name
 from audit_route import verify_route
 from lineage import BASE, BATCHES, CAPTURE, HISTORY, MAINLINE, NEW, ORIGINAL_BASE, PLAN, ROUTE_BASE, ROUTE as STEPS, path_for, savings, verified_digest
 from mainline_lessons import CANDIDATES, LESSONS
@@ -253,7 +254,7 @@ def performance(c, lesson, previous, track):
     if n not in MAINLINE:
         title = "归档中间版 / " + title
     humming = track == "humming"
-    marker = "void humming(" if humming else "__global__ void"
+    marker = f"void {kernel_name(c.src)}(" if humming else "__global__ void"
     layout = "行主序, 行跨度 N"
     if humming:
         layout = "packed 物理布局 " + ("[8192, 8192] 按 [N, K] 连续" if n == "m00_base" else "[1024, 8192, 8] 按 [K/8, N, 8] 连续")

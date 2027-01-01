@@ -74,7 +74,7 @@ def load(path):
 
 def sass(path):
     text = gzip.open(path, "rt").read()
-    body, = [s for s in text.split("Function : ") if s.startswith(("_Z4gemm", "_Z7humming", "_Z63hgemm"))]
+    body, = [s for s in text.split("Function : ") if re.match(r"_Z(?:4gemm|63hgemm|\d+gemm_fp16_)", s)]
     ops = Counter(re.findall(r"^\s*/\*\w+\*/\s+(?:@\S+\s+)?(\w+)", body, re.M))
     assert ops, path
     assert "/* 0x" in body

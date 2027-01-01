@@ -63,9 +63,11 @@ if [[ ${PROFILE:-1} == 1 ]]; then
     for src in "${files[@]}"; do
         k=$(measurement_id "$src")
         echo "profile $k"
+        stem=${src##*/}
+        filter="regex:^(gemm|hgemm_mma_.*|gemm_fp16_${stem%.cu})$"
         ncu --set full --cache-control all --clock-control base --replay-mode kernel --import-source yes \
             --metrics sm__inst_executed_pipe_fma.avg.pct_of_peak_sustained_elapsed --kernel-name-base function \
-            -k 'regex:^(gemm|hgemm_mma_.*|humming)$' -s 5 -c 1 -o "$out/$k" "$out/$k/bench" --profile >"$out/$k/profile.log" 2>&1
+            -k "$filter" -s 5 -c 1 -o "$out/$k" "$out/$k/bench" --profile >"$out/$k/profile.log" 2>&1
         test -s "$out/$k.ncu-rep"
     done
 fi

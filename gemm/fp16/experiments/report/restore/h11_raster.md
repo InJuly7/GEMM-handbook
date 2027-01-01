@@ -49,11 +49,11 @@ M 分组为 36，检查同列 B 的复用距离.
 
 后续实验 [h11a_atomic](h11a_atomic.md) / [x04_grid78](x04_grid78.md)
 
-[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 采集 ID `h11_raster`, 计时 `reg`, NCU `ncu6/h11_raster.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
+[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_h11_raster`, 采集 ID `h11_raster`, 计时 `reg`, NCU `ncu6/h11_raster.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
 
 目标函数静态 SASS 为 HGMMA ×32、SHFL ×64、USETMAXREG ×2、UTMACMDFLUSH ×1、UTMALDG ×9、UTMAPF ×2、UTMASTG ×1.
 
-- 发布源码 SHA-256 `d3154fb5c59105dc1927c9f47dd79febd947ab445b11232d1f07afbe5ceabd33`
+- 发布源码 SHA-256 `af7a8dd426f94b8c8bd83971cf4f4bc2a931ccb040645a599b8083f9902ddc12`
 - 采样源码 SHA-256 `6e6a27bf07eb662f39dff3ea05a061bd34224962ec6b27e636d0c9a6cf4d6f5a`
 - 两版目标指令编码 SHA-256 均为 `c11dd5377ee4579bb5342ca5bc09fa1e153071e738b69d9cafc5b445107c6b8d`
 - 改写前模板版目标指令编码 SHA-256 `7d628fcce6657eec4eadf469c62b0df48ec8972e8e8175d30804e7c30b3d454d`

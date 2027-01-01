@@ -49,11 +49,11 @@ A 描述符及到达字节数必须匹配，禁用额外数据预取.
 
 后续实验 [h05a_prefetch_a](h05a_prefetch_a.md)
 
-[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 采集 ID `h05_tma_a`, 计时 `restore`, NCU `ncu1/h05_tma_a.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
+[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_h05_tma_a`, 采集 ID `h05_tma_a`, 计时 `restore`, NCU `ncu1/h05_tma_a.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
 
 目标函数静态 SASS 为 HGMMA ×32、LDGSTS ×41、SHFL ×64、STG ×16、UTMALDG ×5.
 
-- 发布源码 SHA-256 `6ce3f4c366daa6555568b2378ab49bd28f6b2ccab5a936218ef7b94d25072df2`
+- 发布源码 SHA-256 `6352e39a03197810f68bcf7b2e946f1d20d85d2e91d82c5a08541942423eb3c7`
 - 采样源码 SHA-256 `dfab97471df949a755589d90d35ff7e06032116428a7814f0f4ff335955e2850`
 - 两版目标指令编码 SHA-256 均为 `1f646c983dbf4689498c38a8c4520a210b7bcdcffd8063db92404ea5fa8fda1b`
 - 改写前模板版目标指令编码 SHA-256 `d2d36ab6733b4257ff75ccc130476ffa5c57da89d39f5fed9cc6325c28fb3bbb`

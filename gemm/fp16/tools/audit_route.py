@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from leet_lineage import features
-from standalone import features as humming_features
+from standalone import features as humming_features, kernel_name
 from lineage import BATCHES, HISTORY, MAINLINE, NEW, PLAN, ROUTE, path_for
 
 HANDBOOK = Path("third-party/kernel-opt-handbook")
@@ -38,8 +38,11 @@ def verify_route(catalog=False):
             raise ValueError(f"{n}: wrong strategy attribution")
         if catalog and any(k not in refs or not refs[k].is_file() for k in ids):
             raise ValueError(f"{n}: missing handbook example")
-        if n == "wgmma_wide" and text.splitlines()[6:] != path_for(batch, "c01_no_grid").read_text().splitlines()[6:]:
-            raise ValueError("wide WGMMA differs from the measured c01 control")
+        if n == "wgmma_wide":
+            control = path_for(batch, "c01_no_grid")
+            expected = control.read_text().replace(kernel_name(control), kernel_name(src))
+            if text.splitlines()[5:] != expected.splitlines()[5:]:
+                raise ValueError("wide WGMMA differs from the measured c01 control")
         previous[batch] = n
         seen[n] = current
     if previous != {"leet": "p15_next_a", "humming": "m08_stream"}:

@@ -14,6 +14,7 @@ import subprocess
 import sys
 
 import leet_lineage
+from standalone import kernel_name
 from experiment_metadata import header, previous_source
 from lineage import BATCHES, HISTORY, MAINLINE, NEW, PLAN, ROUTE, ROUTE_BASE, TRACKS, inventory, verified_digest, verify_product, verify_sources, verify_historical_threshold
 
@@ -176,7 +177,7 @@ def verify(track, root, timing_only=False, main_only=False):
             if track in ("humming", "experiments"):
                 grid = int(re.search(r"Grid = (\d+)", s)[1])
                 threads = int(re.search(r"Threads = (\d+),", s)[1])
-                require("humming(" in coverage["kernel"], name)
+                require(coverage["kernel"].startswith(kernel_name(src) + "("), name)
             else:
                 grid, threads = (4096 if name in ("l00_thread4", "p00_thread4") else 2048), 256
                 require("gemm" in coverage["kernel"], name)

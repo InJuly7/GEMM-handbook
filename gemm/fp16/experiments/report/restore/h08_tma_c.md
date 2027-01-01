@@ -49,11 +49,11 @@ C 经 TMA 写回，写组提交及等待避免覆盖仍在读取的共享缓冲.
 
 后续实验 [h09_roles](h09_roles.md) / [x05_bounds](x05_bounds.md)
 
-[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 采集 ID `h08_tma_c`, 计时 `restore`, NCU `ncu4/h08_tma_c.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
+[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_h08_tma_c`, 采集 ID `h08_tma_c`, 计时 `restore`, NCU `ncu4/h08_tma_c.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
 
 目标函数静态 SASS 为 HGMMA ×32、SHFL ×64、UTMACMDFLUSH ×1、UTMALDG ×11、UTMAPF ×2、UTMASTG ×1.
 
-- 发布源码 SHA-256 `8742aad4fb68cd37234a7a5b4fe4a64779203bd7b89159a5591be63e3588ed7d`
+- 发布源码 SHA-256 `4b80a041839946e30c374880f3841a005cb0afe180825aaa45e7249666c612cd`
 - 采样源码 SHA-256 `e20765e35695cfae5fe7ba68eedf03cf74a71119325836c4e3fcdb057646d576`
 - 两版目标指令编码 SHA-256 均为 `93be1c0edbc4c3eb236d925ae971d8d15dcd4d4eee7bf0a7cd2a9aca247c643d`
 - 改写前模板版目标指令编码 SHA-256 `7b31b6458ca02b16d1115d574acb6a7a4b66ccf5206c31f4e9ba4fa93c2ebd3f`

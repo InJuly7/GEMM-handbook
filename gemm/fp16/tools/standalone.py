@@ -69,6 +69,11 @@ def features(code):
     return {key for key, value in flags.items() if value}
 
 
+def kernel_name(src):
+    """Keep the profiler symbol searchable by the source file's strategy."""
+    return f"gemm_fp16_{src.stem}"
+
+
 def verify_source(src):
     code = src.read_text()
     includes = re.findall(r"^\s*#\s*include\b[ \t]*(.*)$", code, re.M)
@@ -76,8 +81,9 @@ def verify_source(src):
         raise ValueError(f"non-SDK dependency in {src}")
     if any(x in code for x in (" -I", "HUMMING_", "KernelContext", "TuningConfig")):
         raise ValueError(f"stale template or build dependency in {src}")
-    for symbol in ("int main(", "void humming(", "cublasGemmEx(", "cudaEventElapsedTime(", "validate(",
-                   "cudaFuncSetAttribute(humming", "humming<<<Grid, Threads, Smem>>>", src.name,
+    entry = kernel_name(src)
+    for symbol in ("int main(", f"void {entry}(", "cublasGemmEx(", "cudaEventElapsedTime(", "validate(",
+                   f"cudaFuncSetAttribute({entry},", f"{entry}<<<Grid, Threads, Smem>>>", src.name,
                    "SPDX-License-Identifier:", "2c3631b", "Apache-2.0", "GPL-3.0"):
         if symbol not in code:
             raise ValueError(f"{src} missing {symbol}")
@@ -125,7 +131,8 @@ def verify_sources(files, plan):
 
 def verify_product(src, sass):
     flags = features(src.read_text())
-    target, = (s for s in sass.split("Function : ") if s.startswith("_Z7humming"))
+    entry = kernel_name(src)
+    target, = (s for s in sass.split("Function : ") if s.startswith(f"_Z{len(entry)}{entry}"))
     checks = {
         "HGMMA.": "ss" in flags, "HMMA.": "ss" not in flags,
         "LDGSTS.": "tma-scale" not in flags, "UTMALDG.": "tma-a" in flags,

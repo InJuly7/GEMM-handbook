@@ -49,11 +49,11 @@ B 描述符须保持 WGMMA 的逻辑列映射，单独验证五维载入.
 
 后续实验 [h07_tma_scale](h07_tma_scale.md)
 
-[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 采集 ID `h06_tma_b`, 计时 `restore`, NCU `ncu4/h06_tma_b.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
+[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_h06_tma_b`, 采集 ID `h06_tma_b`, 计时 `restore`, NCU `ncu4/h06_tma_b.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
 
 目标函数静态 SASS 为 HGMMA ×32、LDGSTS ×1、SHFL ×64、STG ×16、UTMALDG ×10、UTMAPF ×1.
 
-- 发布源码 SHA-256 `bcc64c051885d848af82a9fc7e80eb85ceb45347fa3aa19dfe31298c9552e2c2`
+- 发布源码 SHA-256 `67e97844a1ee79da41c27da0c345342a1eeda9bf97a4d1d63bcae8f8d67d012e`
 - 采样源码 SHA-256 `cbc308675b2c2ee3034ce6f9fc5bb3d7083a85e114c9788749729e4f344834e5`
 - 两版目标指令编码 SHA-256 均为 `176a6893f0eb3aebda51a908de2244eb68c49458d53fcaa0681ffb6f1a3bc631`
 - 改写前模板版目标指令编码 SHA-256 `968f285eac7537753897d79ea2a7c5b0cb8ea216bcd2f088887c1927f98c4107`

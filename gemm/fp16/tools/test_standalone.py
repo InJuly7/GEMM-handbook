@@ -5,7 +5,7 @@ from unittest.mock import patch
 from lineage import MAINLINE, PLAN, ROUTE_BASE, inventory
 from mainline_report import details
 from report import PAGES, ROUTE
-from standalone import verify_product, verify_source, verify_sources
+from standalone import kernel_name, verify_product, verify_source, verify_sources
 from standalone_report import DIRECTORY, ROWS, Edge, capture, read_snapshot
 from test_kda_details import table
 
@@ -53,12 +53,24 @@ class StandaloneTest(TestCase):
                 with patch("pathlib.Path.read_text", return_value=bad), self.assertRaises(ValueError):
                     verify_source(src)
 
+    def test_strategy_symbols_are_unique_and_match_the_source(self):
+        sources = [capture(n).src for n in ROWS]
+        self.assertEqual(len({kernel_name(p) for p in sources}), len(sources))
+        for src in sources:
+            name = f"gemm_fp16_{src.stem}"
+            self.assertEqual(kernel_name(src), name)
+            code = src.read_text()
+            self.assertEqual(code.count(name), 3)
+            with patch("pathlib.Path.read_text", return_value=code.replace(name, "humming")), self.assertRaises(ValueError):
+                verify_source(src)
+
     def test_ignored_register_reallocation_is_rejected(self):
         src = inventory("experiments")["h10_registers"]
-        ops = ("Function : _Z7humming HGMMA. UTMALDG. UTMASTG. UTMAPF. "
+        name = kernel_name(src)
+        ops = (f"Function : _Z{len(name)}{name} HGMMA. UTMALDG. UTMASTG. UTMAPF. "
                "USETMAXREG.DEALLOC.CTAPOOL 0x18; USETMAXREG.TRY_ALLOC.CTAPOOL 0xe8;")
         verify_product(src, ops)
-        for invalid in (ops.split("USETMAXREG")[0], ops.replace("0xe8", "0x80")):
+        for invalid in (ops.split("USETMAXREG")[0], ops.replace("0xe8", "0x80"), ops.replace(name, "wrong_kernel")):
             with self.assertRaises(ValueError):
                 verify_product(src, invalid)
 

@@ -2,11 +2,11 @@
 
 [报告](../../../mainline/report/consumer_unroll.md) / [源码](../../../mainline/consumer_unroll.cu)
 
-[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 采集 ID `m03_unroll`, 计时 `cp`, NCU `ncu0/m03_unroll.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667 FLOP/SM/周期.
+[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_consumer_unroll`, 采集 ID `m03_unroll`, 计时 `cp`, NCU `ncu0/m03_unroll.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667 FLOP/SM/周期.
 
 目标函数静态 SASS 为 HMMA ×128、LDGDEPBAR ×7、LDGSTS ×21、LDSM ×64、STG ×8.
 
-- 发布源码 SHA-256 `91abd33e877b52658e1a497e270c647178c3dbc997667a8707c02247a43a09a1`
+- 发布源码 SHA-256 `9657834ea32f830a6fb7e69fe993747507b933dae350f98d0f14678e4f5a7fc8`
 - 采样源码 SHA-256 `9e074fcddcb67427d0e8c24f7dd620204ca8cd5c1f75ccc44d365c53e84de28e`
 - 两版目标指令编码 SHA-256 均为 `1d6884935d7187dcbc952bddec35ee26f399e53df36cc6ff142c9e12b1acd8b1`
 - 改写前模板版目标指令编码 SHA-256 `f0b3d223415f738066b9edd62b7c1d86d638c91df455acea5bd201f198f33f45`

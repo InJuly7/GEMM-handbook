@@ -49,11 +49,11 @@ SS 要求描述符、四 warp 发射及提交等待，寄存器归属和写回�
 
 后续实验 [h04_wgmma](h04_wgmma.md)
 
-[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 采集 ID `h03a_ss`, 计时 `restore`, NCU `ncu1/h03a_ss.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
+[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). 当前入口 `gemm_fp16_h03a_ss`, 采集 ID `h03a_ss`, 计时 `restore`, NCU `ncu1/h03a_ss.ncu-rep`. KDA 118/123 有效, 原始 2133 项. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` = 1024 FLOP/SM/周期.
 
 目标函数静态 SASS 为 HGMMA ×32、LDGDEPBAR ×7、LDGSTS ×51、SHFL ×64、STG ×16.
 
-- 发布源码 SHA-256 `7f5772c9cb5e823bdcc3ad3f2db0024a24262c1ece9afadf77dc0101e42cac52`
+- 发布源码 SHA-256 `2fd85a8ee642ac70a2d85a525c820a82134896d753636ba678570e2283a44b01`
 - 采样源码 SHA-256 `109e685e4851349f9cd228de4e36d3ca457f2e4c821976f6bb3f8a7ba6b5013a`
 - 两版目标指令编码 SHA-256 均为 `fb59991ec8abca777bb5949b22ce3a38a8473b16cba33a5b8400e1c2bbb3f78a`
 - 改写前模板版目标指令编码 SHA-256 `06b8c7548ffe62d21fcf698bb313d3d1c249630f108b0e9b32b7362484881a2f`

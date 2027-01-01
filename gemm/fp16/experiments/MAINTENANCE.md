@@ -11,7 +11,7 @@ Codex 接手时, 先按[主线来源](MAINLINE.md)查已有实验, 再读对应�
 
 ## 单文件约定
 
-Humming 来源的 54 份程序均须能复制到空目录, 只用 CUDA SDK 与标准库编译运行. 使用现有大写 PTX 宏名. 改动时核对[源码和 SASS](../tools/standalone.py), 先用独立 OUT 采集. 目标指令改变需重测计时、复测及 KDA, 不沿用[旧指纹](report/standalone/README.md). 新实验待测时保留同名记录, 不向已签名的采样表填入占位数值.
+Humming 来源的 54 份程序均须能复制到空目录, 只用 CUDA SDK 与标准库编译运行. GEMM 入口名统一为 `gemm_fp16_` 加源码文件名去掉 `.cu`，定义、启动、动态共享内存设置和 NCU 过滤器使用同一名称。使用现有大写 PTX 宏名. 改动时核对[源码和 SASS](../tools/standalone.py), 先用独立 OUT 采集. 目标指令改变需重测计时、复测及 KDA, 不沿用[旧指纹](report/standalone/README.md). 新实验待测时保留同名记录, 不向已签名的采样表填入占位数值.
 
 ## 文件头
 

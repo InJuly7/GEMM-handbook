@@ -10,10 +10,10 @@ from experiment_metadata import header
 from kda_details import LABELS as PRESET
 from lineage import BASE, HISTORY, MAINLINE, PLAN, ROUTE_BASE, inventory, path_for
 from report import FIELDS, INDEX, PAGES, UPSTREAM, save, save_index, value
-from standalone import verify_source, verify_sources
+from standalone import kernel_name, verify_source, verify_sources
 
 DIRECTORY = BASE / "experiments/report/standalone"
-SIGNATURE = "f19989c187511f5cc6833f6048b2854bbaf7aa7630469a157c5d5b93e53ca615"
+SIGNATURE = "274c6af5cda19f05cb0ba6b0c67a9bd72e0a9e6da346783836e71ce0af837f2c"
 
 
 def read_snapshot(path):
@@ -102,7 +102,7 @@ class Edge:
 def proof(c):
     row = ROWS[c.name]
     return [f"[单文件采样说明](../standalone/README.md) / [批均值与计数](../standalone/measurements.json). "
-            f"采集 ID `{c.name}`, 计时 `{row['batch']}`, NCU `{row['profile']}/{c.name}.ncu-rep`. "
+            f"当前入口 `{kernel_name(c.src)}`, 采集 ID `{c.name}`, 计时 `{row['batch']}`, NCU `{row['profile']}/{c.name}.ncu-rep`. "
             f"KDA 118/123 有效, 原始 {row['audit']['raw_count']} 项. "
             f"`{c.peak_key}` = {c.ops:g} FLOP/SM/周期.", "",
             f"目标函数静态 SASS 为 {row['static']}.", "",

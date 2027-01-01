@@ -54,10 +54,11 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 -constexpr int Stages = 3, Threads = 256, MathThreads = 256;
 +constexpr int BM = 64, BN = 256, WN = 64, Grid = 2048;
 +constexpr int Stages = 3, Threads = 128, MathThreads = 128;
-@@ -62,7 +48,27 @@
--            for (int i = 0; i < 4; ++i) HMMA16816(reg[i][j], frag.a[i], frag.b[j]);
+@@ -30,28 +31,44 @@
 +            WGMMA_M64N64K16_F16F16F16(reg[j], db, da);
 +        WGMMA_COMMIT_GROUP();
+@@ -61,11 +77,0 @@
+-            for (int i = 0; i < 4; ++i) HMMA16816(reg[i][j], frag.a[i], frag.b[j]);
 @@ -129,3 +133,2 @@
 +                mma.issue(stage_addr(stage), k16, warp);
 ```

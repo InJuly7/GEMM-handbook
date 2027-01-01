@@ -91,7 +91,7 @@ struct Accumulator {
 
 // Each stage has a ready barrier. The scale transfer has its own barrier.
 __global__ __launch_bounds__(Threads, 2)
-void humming(const __grid_constant__ CUtensorMap mapA,
+void gemm_fp16_h05a_prefetch_a(const __grid_constant__ CUtensorMap mapA,
              const half *B,
              half *C,
              const half *scale,
@@ -308,7 +308,7 @@ void finish() {
     CHECK(cudaFree(locks));
 }
 void launch(const half *a, const half *b, half *c) {
-    humming<<<Grid, Threads, Smem>>>(mapA, packed, c, scale, locks);
+    gemm_fp16_h05a_prefetch_a<<<Grid, Threads, Smem>>>(mapA, packed, c, scale, locks);
     CHECK(cudaGetLastError());
 }
 
@@ -394,7 +394,7 @@ int main(int argc, char **argv) {
     cudaDeviceProp prop{};
     CHECK(cudaGetDeviceProperties(&prop, 0));
     printf("%s sm_%d%d M=%d N=%d K=%d FP16 inputs/acc/output stages=%d smem=%d\n", prop.name, prop.major, prop.minor, M, N, K, Stages, Smem);
-    CHECK(cudaFuncSetAttribute(humming, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
+    CHECK(cudaFuncSetAttribute(gemm_fp16_h05a_prefetch_a, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
     half *a, *b, *c;
     float *ref;
     CHECK(cudaMalloc(&a, M * K * sizeof(half)));
