@@ -1,0 +1,4 @@
+interface:
+  display_name: "GPU Kernel 调优"
+  short_description: "按输入场景独立维护主线, 贪心选优, 验证协同收益并复测候选"
+  default_prompt: "用 $kernel-tune 按场景分别以各自上一版为基线实测候选, 按动态门槛选优并独立复测."

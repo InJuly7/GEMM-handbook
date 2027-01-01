@@ -1,12 +1,12 @@
 ---
 name: kernel-report
-description: 用 Nsight Compute 和 KDA 诊断 NVIDIA Kernel，生成独立测试报告、逐版优化路线或章节短报。从本版 NCU 指标推导下一版和对照实验的设计，核对实测收益。只诊断，不改 Kernel。
+description: 用 Nsight Compute 和 KDA 分析 NVIDIA Kernel, 按输入场景写面向代码学习的性能报告, 主线路线表或章节短报. 从本版指标推导下一步优化, 解释已有选型结果. 只诊断, 不改 Kernel.
 ---
 
 # Kernel 测试报告
 
-1. 固定负载、设备、构建和目标 launch。先核对正确性与独立计时，缺失时明确标注。按[采集与判断方法](references/profiling.md)用 KDA 和 [analyze.py](scripts/analyze.py)检查热点与指标覆盖，补采可用缺项，保留原始证据。
-2. 默认用[独立报告模板](assets/mainline.md)，每个主线 Kernel 一页。先从本版指标推导改动和验证标准，再回看下一版与对照。多版另用[路线总表模板](assets/roadmap.md)串联各页。仅需章节片段时用[短报告模板](assets/report.md)。
-3. 用简洁中文。正文突出关键差距，分组表保留相关指标。未测方向按预计整核收益排序，列 0–6 项，写明依据、置信度与验证方法。证据不足就说明缺什么。
-4. 多版报告按[主线筛选口径](references/profiling.md#主线筛选)分列平均节时、稳定性和去向。±0.5% 内含边界，保留项须列协同或依赖证据。缺少剪裁后复测时标待验证。
-5. 只使用 KDA 的 profiling 工具。到报告为止，不执行搜索、调优、提交或 Kernel 改写。
+1. **一页一个场景, 一版代码.** 按 [kernel-tune 主线准入策略](../kernel-tune/references/mainline.md)确认场景和基线. 用[主线模板](assets/mainline.md)写单页, [路线表](assets/roadmap.md)串联同一场景各版, [短报](assets/report.md)用于章节摘要.
+2. **先讲当前性能.** 开头给耗时, 相对基线的比例和加速比. 对照源码说明输入输出, 执行分工, 吞吐与带宽, 峰值利用率, Roofline 和关键代码变化. 点明收益, 代价和适用条件.
+3. **逐项对比.** 每个单项 A-E 和每组协同各写观察, 分析, 策略, 再给独立的三列 NCU 实测表 "指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值". 标出具体版本, 以本版为基线. 组合只用组合实测, 缺测标明原因.
+4. **汇总取舍.** 保留耗时, 加速比, 节时和去向汇总, 不可替代逐项指标表. 仅单项均未通过时讨论协同. 缺独立复测证据不能宣称入选. 按[采集与分析口径](references/profiling.md)和 [KDA 分析脚本](scripts/analyze.py)核对数据. 页末默认折叠, 只列本版. 按 KDA `KEY_METRICS` 全量逐行列出 "指标英文(中文) | 数值" (当前 123 项), 保留完整标识和单位, 缺项写 N/A 和原因.
+5. 用简洁中文, 标点和符号统一用半角 ASCII. 参照版本统一称为 "基线". 仅使用 KDA 的 profiling 工具分析 NCU 数据. 只解释已有结果, 不执行候选搜索, 调优, 提交或 Kernel 改写.
