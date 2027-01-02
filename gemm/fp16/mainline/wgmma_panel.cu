@@ -38,10 +38,8 @@
 // dim3 grid(Stripe / BN, M / BM, N / Stripe);
 // gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 __global__ void __launch_bounds__(256) gemm_fp16_wgmma_panel(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
-    const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
+    const int tid = threadIdx.x, warp = tid / 32;
     const int row = blockIdx.y * 128, col = blockIdx.x * 128;
-    // Two warpgroups split M into 64-row halves. A warp stores 16 full rows.
-    const int group = warp / 4;
     if (row >= M || col >= N) return;
     constexpr int STAGES = 2;
     // Two K=16 panels inside one K=32 stage.
@@ -52,39 +50,52 @@ __global__ void __launch_bounds__(256) gemm_fp16_wgmma_panel(const half *__restr
         return (n / 64) * 1024 + k * 64 + ((n % 64) ^ ((k % 8) * 8));
     };
     auto load_tile = [&](int k, int stage) {
-        const int ar = tid / 2, ak = tid % 2 * 8;
-        const int bk = tid / 16, bn = tid % 16 * 8;
-        const int physical = ak ^ ((ar & 4) << 1);
+        // K32 分两片. 每个线程在两片内使用同一组相对坐标, A/B 各搬 8 个 FP16/片.
 #pragma unroll
         for (int p = 0; p < 2; ++p) {
-            half *ad = sa + (p * STAGES + stage) * 2048 + ar * 16 + physical;
-            half *bd = sb + (p * STAGES + stage) * 2048 + offset_b(bk, bn);
-            const half *as = A + (row + ar) * K + k + p * 16 + ak;
-            const half *bs = B + (k + p * 16 + bk) * N + col + bn;
-            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(ad)), as, 16);
-            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
+            constexpr int elems = 128 * 16 / 256;
+            const int st_smem_A_r = tid / (16 / elems);
+            const int ld_gmem_A_c = tid % (16 / elems) * elems;
+            const int st_smem_B_r = tid / (128 / elems);
+            const int st_smem_B_c = tid % (128 / elems) * elems;
+            const int st_smem_A_c = ld_gmem_A_c ^ ((st_smem_A_r & 4) << 1);
+            half *st_smem_A = sa + (p * STAGES + stage) * 2048 + st_smem_A_r * 16 + st_smem_A_c;
+            half *st_smem_B = sb + (p * STAGES + stage) * 2048 + offset_b(st_smem_B_r, st_smem_B_c);
+            const int ld_gmem_A_r = row + st_smem_A_r;
+            const half *ld_gmem_A = A + ld_gmem_A_r * K + k + p * 16 + ld_gmem_A_c;
+            const int ld_gmem_B_r = k + p * 16 + st_smem_B_r;
+            const int ld_gmem_B_c = st_smem_B_c;
+            const half *ld_gmem_B = B + ld_gmem_B_r * N + col + ld_gmem_B_c;
+            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_A)), ld_gmem_A, 16);
+            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_B)), ld_gmem_B, 16);
         }
         CP_ASYNC_COMMIT_GROUP();
     };
-    uint32_t acc[32] = {};
-    auto compute_tile = [&](int stage) {
+    constexpr int elems_C = 64;  // 每线程 32 个打包的 FP16 对
+    uint32_t acc[elems_C / 2] = {};
+    // Two warpgroups split M into 64-row halves. A warp stores 16 full rows.
+    auto compute_tile = [&, group = warp / 4](int stage) {
 #pragma unroll
-        for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
+        for (int reg_C = 0; reg_C < elems_C / 2; ++reg_C) WGMMA_REG_FENCE(acc[reg_C]);
         WGMMA_FENCE();
 #pragma unroll
         for (int p = 0; p < 2; ++p) {
-            int off = (p * STAGES + stage) * 2048;
-            unsigned a = __cvta_generic_to_shared(sa + off + group * 64 * 16);
-            unsigned b = __cvta_generic_to_shared(sb + off);
-            // Descriptor strides are in 16-byte units. A keeps the original XOR.
-            uint64_t da = (3ull << 62) | (16ull << 32) | (a >> 4);
-            uint64_t db = (1ull << 62) | (64ull << 32) | (128ull << 16) | (b >> 4);
-            WGMMA_M64N128K16_F16F16F16(acc, da, db);
+            // 128 个线程共享一组描述符, 硬件从共享内存读取整个 A/B 面板.
+            const int off = (p * STAGES + stage) * 2048;
+            const int ld_smem_A_r = group * 64;
+            constexpr int ld_smem_A_c = 0;
+            const unsigned ld_smem_A = __cvta_generic_to_shared(sa + off + ld_smem_A_r * 16 + ld_smem_A_c);
+            constexpr int ld_smem_B_r = 0, ld_smem_B_c = 0;
+            const unsigned ld_smem_B = __cvta_generic_to_shared(sb + off + offset_b(ld_smem_B_r, ld_smem_B_c));
+            // 描述符步长以 16 B 为单位, A 沿用 XOR 布局.
+            const uint64_t desc_A = (3ull << 62) | (16ull << 32) | (ld_smem_A >> 4);
+            const uint64_t desc_B = (1ull << 62) | (64ull << 32) | (128ull << 16) | (ld_smem_B >> 4);
+            WGMMA_M64N128K16_F16F16F16(acc, desc_A, desc_B);
         }
         WGMMA_COMMIT_GROUP();
         WGMMA_WAIT_GROUP(0);
 #pragma unroll
-        for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
+        for (int reg_C = 0; reg_C < elems_C / 2; ++reg_C) WGMMA_REG_FENCE(acc[reg_C]);
     };
     // One group per K=32 tile. A CTA barrier also protects stage reuse.
     const int tiles = K / 32;
@@ -102,11 +113,15 @@ __global__ void __launch_bounds__(256) gemm_fp16_wgmma_panel(const half *__restr
     for (int i = 0; i < STAGES - 1; ++i) {
         compute_tile((tiles - STAGES + 1 + i) % STAGES);
     }
+    // 每个 8 列片段写两对 FP16, 行距为 8. 列偏移相对当前片段.
 #pragma unroll
-    for (int j = 0; j < 16; ++j) {
-        int offset = (row + warp * 16 + lane / 4) * N + col + j * 8 + lane % 4 * 2;
-        *reinterpret_cast<uint32_t *>(C + offset) = acc[j * 2];
-        *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[j * 2 + 1];
+    for (int ld_reg_C_c = 0; ld_reg_C_c < elems_C / 4; ++ld_reg_C_c) {
+        const int lane = tid % 32;
+        const int st_gmem_C_r = row + warp * 16 + lane / 4;
+        const int st_gmem_C_c = lane % 4 * 2;
+        const int st_gmem_C = st_gmem_C_r * N + col + ld_reg_C_c * 8 + st_gmem_C_c;
+        *reinterpret_cast<uint32_t *>(C + st_gmem_C) = acc[ld_reg_C_c * 2];
+        *reinterpret_cast<uint32_t *>(C + st_gmem_C + 8 * N) = acc[ld_reg_C_c * 2 + 1];
     }
 }
 

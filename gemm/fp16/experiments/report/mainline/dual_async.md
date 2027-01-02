@@ -17,7 +17,7 @@
 
 ## 捕获范围
 
-- 测量 ID `p12_async_a`, 采样 SHA-256 `272588cd0200f1d7edfa21a8471613b4a22c16c75ca338a007cde2f76621c05f`, 当前 .cu SHA-256 `befd84a0cf4cf47dec68ffa32d2b9d41dac6b5d0bcc6136dd39f2899fd59b110`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
+- 测量 ID `p12_async_a`, 采样 SHA-256 `272588cd0200f1d7edfa21a8471613b4a22c16c75ca338a007cde2f76621c05f`, 当前 .cu SHA-256 `139ba8f65d516b89e79ab207d9467c135bd828a3f529f2060f72f82d5384fc5c`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
 - H20-3e, sm_90a, CUDA 12.8.93, 驱动 580.105.08, NCU 2025.1.1. CUDA Event 预热 5 次, 每序 7 批, 每批 3 次. 输入种子 0x12345678 和 0x9abcdef0. 无 profiler 计时.
 - `p12_async_a.ncu-rep` 只取均匀随机输入第 6 次匹配启动, kernel replay, cache-control all, clock-control base. KDA `gemm(const __half *, const __half *, __half *, int, int, int)`, 118/123 项有效, 原始 2133 项. 未解析项见 `codex-output/fp16/leet/kda/coverage.json`, 不按 0 处理.
 - 设备与计数来自 `codex-output/fp16/leet/kda/metrics_all_p12_async_a.json`. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667, 稠密 FP16 输入与累加, 单位为 FLOP/SM/周期. 按 78 SM 和 1.98 GHz 估算. NCU 实测 SM 时钟 1.661 GHz. 显存峰值用位宽 / 8 乘双倍显存时钟.

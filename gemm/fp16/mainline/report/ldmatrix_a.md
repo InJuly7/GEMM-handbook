@@ -41,19 +41,16 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../ldmatrix_a.cu#L63)相对基线 [mma](../mma.cu) 的差分节选.
+[本版关键代码](../ldmatrix_a.cu#L72)相对基线 [mma](../mma.cu) 的差分节选.
 
 ```diff
-+#define LDMATRIX_X4(R0, R1, R2, R3, addr) \
-+    asm volatile("ldmatrix.sync.aligned.x4.m8n8.shared.b16 {%0, %1, %2, %3}, [%4];\n" : "=r"(R0), "=r"(R1), "=r"(R2), "=r"(R3) : "r"(addr))
--#pragma unroll
--                for (int h = 0; h < 4; ++h) {
--                    int r = m + 16 * i + (h % 2) * 8, c = (lane % 4) * 2 + (h / 2) * 8;
--                    ra[i][h] = *reinterpret_cast<const uint32_t *>(ap + r * 16 + c);
--                }
-+                int r = wm + i * 16 + lane % 16, c = (lane / 16) * 8;
-+                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + c);
-+                LDMATRIX_X4(ra[i][0], ra[i][1], ra[i][2], ra[i][3], addr);
+-                    const int ld_smem_A_r = m + 16 * st_reg_A_r + (st_reg_A_c % 2) * 8;
+-                    const int ld_smem_A_c = (lane % 4) * 2 + (st_reg_A_c / 2) * 8;
+-                    ra[st_reg_A_r][st_reg_A_c] = *reinterpret_cast<const uint32_t *>(ap + ld_smem_A_r * 16 + ld_smem_A_c);
++                const int ld_smem_A_r = wm + st_reg_A_r * 16 + lane % 16;
++                const int ld_smem_A_c = (lane / 16) * 8;
++                const uint32_t ld_smem_A = __cvta_generic_to_shared(ap + ld_smem_A_r * 16 + ld_smem_A_c);
++                LDMATRIX_X4(ra[st_reg_A_r][0], ra[st_reg_A_r][1], ra[st_reg_A_r][2], ra[st_reg_A_r][3], ld_smem_A);
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -94,7 +91,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 手动拼装一个 B 寄存器要沿 K 读两个 half 再移位合并. 转置片段加载可合并这组操作, 但没有消除同列的 bank 重合.
 
-**策略** 在[本版计算循环](../ldmatrix_a.cu#L70)用 ldmatrix.x2.trans 装入 B, 保持原共享布局. 复查冲突和寄存器压力是否抵消指令节省.
+**策略** 在[本版计算循环](../ldmatrix_a.cu#L85)用 ldmatrix.x2.trans 装入 B, 保持原共享布局. 复查冲突和寄存器压力是否抵消指令节省.
 
 基线 `ldmatrix_a` / B `q02_ld_b`
 

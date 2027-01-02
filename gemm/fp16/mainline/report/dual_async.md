@@ -41,18 +41,18 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../dual_async.cu#L52)相对基线 [matrix_b_async_a](../matrix_b_async_a.cu) 的差分节选.
+[本版关键代码](../dual_async.cu#L59)相对基线 [matrix_b_async_a](../matrix_b_async_a.cu) 的差分节选.
 
 ```diff
-@@ -44 +44 @@
--        const int physical = ak;
-+        const int physical = ak ^ ((ar & 4) << 1);
-@@ -52 +52 @@
--            *reinterpret_cast<int4 *>(bd) = *reinterpret_cast<const int4 *>(bs);
-+            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
-@@ -67 +67 @@
--                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + c);
-+                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + (c ^ ((r & 4) << 1)));
+@@ -47 +47 @@
+-            const int st_smem_A_c = tid % (16 / elems) * elems;
++            const int st_smem_A_c = tid % (16 / elems) * elems ^ ((st_smem_A_r & 4) << 1);
+@@ -59 +59 @@
+-            *reinterpret_cast<int4 *>(st_smem_B) = *reinterpret_cast<const int4 *>(ld_gmem_B);
++            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_B)), ld_gmem_B, 16);
+@@ -75 +75 @@
+-                const int ld_smem_A_c = (lane / 16) * 8;
++                const int ld_smem_A_c = (lane / 16) * 8 ^ ((ld_smem_A_r & 4) << 1);
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -79,7 +79,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 若要重叠读写, 首先要分开两块数据. 仅增加容量本身并不会隐藏等待.
 
-**策略** 在[本版计算循环](../dual_async.cu#L85)分配两个槽交替使用, 暂不提前搬运, 隔离容量和地址轮转的代价.
+**策略** 在[本版计算循环](../dual_async.cu#L107)分配两个槽交替使用, 暂不提前搬运, 隔离容量和地址轮转的代价.
 
 基线 `dual_async` / A `14_slots`
 
@@ -112,7 +112,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 双路异步搬运改变了寄存器和指令开销, 早期结论需要在当前布局重新验证.
 
-**策略** 在[本版计算循环](../dual_async.cu#L73)保留 A 矩阵加载, 仅把 B 改回标量读与手动组装, 检验节省寄存器能否补偿额外共享读.
+**策略** 在[本版计算循环](../dual_async.cu#L89)保留 A 矩阵加载, 仅把 B 改回标量读与手动组装, 检验节省寄存器能否补偿额外共享读.
 
 基线 `dual_async` / C `q05_no_ld_b`
 
@@ -144,7 +144,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 双槽分离当前读和下一块写, 允许计算与搬运并行, 但仍要等待最慢的一组.
 
-**策略** 在[本版循环](../dual_async.cu#L85)计算当前槽前发出下一槽搬运, 换槽前排空并同步. 检查短依赖是否增加.
+**策略** 在[本版循环](../dual_async.cu#L107)计算当前槽前发出下一槽搬运, 换槽前排空并同步. 检查短依赖是否增加.
 
 基线 `dual_async` / A+D `15_pingpong`
 
@@ -162,7 +162,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 把 A 片段读取移到计算入口前可能调整发射顺序, 但没有下一块在途数据可供重叠.
 
-**策略** 在[本版循环](../dual_async.cu#L87)在双槽上只提前取 A 首片, 保留逐块等待, 作为关闭 D 的消融. 片段占用寄存器的时间变长.
+**策略** 在[本版循环](../dual_async.cu#L109)在双槽上只提前取 A 首片, 保留逐块等待, 作为关闭 D 的消融. 片段占用寄存器的时间变长.
 
 基线 `dual_async` / A+E `q06_no_overlap`
 
@@ -180,7 +180,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 提前取 A 首片可将片段读取和使用隔开. 关闭 D 或 E 后的两项组合均回退, 支持两者存在依赖.
 
-**策略** 在[本版循环](../dual_async.cu#L87)双槽换槽同步后先读 A 首片, 再发下一块搬运, 最后消费片段. 注意寄存器与驻留率代价.
+**策略** 在[本版循环](../dual_async.cu#L109)双槽换槽同步后先读 A 首片, 再发下一块搬运, 最后消费片段. 注意寄存器与驻留率代价.
 
 基线 `dual_async` / A+D+E `next_a`
 
@@ -199,7 +199,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** B 首片也在 MMA 输入链上, 但转置加载和 A 的片段宽度不同, 提前量的效果可能不同.
 
-**策略** 在[本版循环](../dual_async.cu#L87)换槽后先取 B 首片, 再发下一块搬运. 保持 A 随用随取, 以 A+D 对照提前取 B 的寄存器代价.
+**策略** 在[本版循环](../dual_async.cu#L109)换槽后先取 B 首片, 再发下一块搬运. 保持 A 随用随取, 以 A+D 对照提前取 B 的寄存器代价.
 
 基线 `dual_async` / A+D+F `q12_only_b`
 

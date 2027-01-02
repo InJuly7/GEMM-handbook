@@ -42,19 +42,19 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../wgmma_panel.cu#L51)相对基线 [next_a](../next_a.cu) 的差分节选.
+[本版关键代码](../wgmma_panel.cu#L49)相对基线 [next_a](../next_a.cu) 的差分节选.
 
 ```diff
 @@ B 共享布局 @@
-- next_a.cu#L40  constexpr int LDB = 136;
-+ wgmma_panel.cu#L52  return (n / 64) * 1024 + k * 64 + ((n % 64) ^ ((k % 8) * 8));
+- next_a.cu#L39  constexpr int LDB = 136;
++ wgmma_panel.cu#L50  return (n / 64) * 1024 + k * 64 + ((n % 64) ^ ((k % 8) * 8));
 @@ 取数与计算 @@
-- next_a.cu#L74  LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
-- next_a.cu#L82  HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
-+ wgmma_panel.cu#L81  uint64_t db = (1ull << 62) | (64ull << 32) | (128ull << 16) | (b >> 4);
-+ wgmma_panel.cu#L82  WGMMA_M64N128K16_F16F16F16(acc, da, db);
+- next_a.cu#L86  LDMATRIX_X2_T(rb[st_reg_B_c][0], rb[st_reg_B_c][1], ld_smem_B);
+- next_a.cu#L97  HMMA16816(acc[st_reg_C_r][st_reg_C_c][0], acc[st_reg_C_r][st_reg_C_c][1],
++ wgmma_panel.cu#L92  const uint64_t desc_B = (1ull << 62) | (64ull << 32) | (128ull << 16) | (ld_smem_B >> 4);
++ wgmma_panel.cu#L93  WGMMA_M64N128K16_F16F16F16(acc, desc_A, desc_B);
 @@ 等待 @@
-+ wgmma_panel.cu#L85  WGMMA_WAIT_GROUP(0);
++ wgmma_panel.cu#L96  WGMMA_WAIT_GROUP(0);
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -151,7 +151,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 减少循环控制可能提高发射率, 也可能增大代码.
 
-**策略** 对照[本版代码](../wgmma_panel.cu#L95), 展开 K32 外循环两次, 复查实际指令量.
+**策略** 对照[本版代码](../wgmma_panel.cu#L106), 展开 K32 外循环两次, 复查实际指令量.
 
 基线 `wgmma_panel`, 优化版 `wg_unroll`. NCU 独立采集.
 

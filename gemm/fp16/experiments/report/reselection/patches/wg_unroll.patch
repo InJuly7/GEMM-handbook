@@ -11,11 +11,11 @@
 -__global__ void __launch_bounds__(256) gemm_fp16_wgmma_panel(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
 +// gemm_fp16_wg_unroll<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +__global__ void __launch_bounds__(256) gemm_fp16_wg_unroll(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
-@@ -94,0 +95 @@
+@@ -105,0 +106 @@
 +#pragma unroll 2
-@@ -121 +122 @@
+@@ -136 +137 @@
 -    if (Smem > 49152) configure_smem(gemm_fp16_wgmma_panel, Smem);
 +    if (Smem > 49152) configure_smem(gemm_fp16_wg_unroll, Smem);
-@@ -124 +125 @@
+@@ -139 +140 @@
 -        gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +        gemm_fp16_wg_unroll<<<grid, 256, Smem>>>(a, b, c, M, N, K);

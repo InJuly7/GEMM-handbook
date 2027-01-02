@@ -44,12 +44,13 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 [本版关键代码](../../src/intermediate/10_ld_b.cu#L68)相对基线 [pad_b](../../../mainline/pad_b.cu) 的差分节选.
 
 ```diff
-@@ -67,5 +67,2 @@
--                for (int h = 0; h < 2; ++h) {
--                    int r = (lane % 4) * 2 + h * 8, c = wn + 8 * j + lane / 4;
--                    rb[j][h] = __half_as_ushort(bp[r * LDB + c]) | (uint32_t(__half_as_ushort(bp[(r + 1) * LDB + c])) << 16);
-+                uint32_t addr = __cvta_generic_to_shared(bp + (lane % 16) * LDB + wn + j * 8);
-+                LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
+@@ 读取 B @@
+- pad_b.cu#L83  const int ld_smem_B_r = (lane % 4) * 2 + st_reg_B_r * 8;
+- pad_b.cu#L84  const int ld_smem_B_c = wn + 8 * st_reg_B_c + lane_group;
+- pad_b.cu#L85  rb[st_reg_B_c][st_reg_B_r] = __half_as_ushort(bp[ld_smem_B_r * LDB + ld_smem_B_c])
+- pad_b.cu#L86  | (uint32_t(__half_as_ushort(bp[(ld_smem_B_r + 1) * LDB + ld_smem_B_c])) << 16);
++ 10_ld_b.cu#L67  uint32_t addr = __cvta_generic_to_shared(bp + (lane % 16) * LDB + wn + j * 8);
++ 10_ld_b.cu#L68  LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |

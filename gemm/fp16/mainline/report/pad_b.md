@@ -47,7 +47,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 @@ -36 +36 @@
 -    constexpr int LDB = 128;
 +    constexpr int LDB = 136;
-@@ -101 +101 @@
+@@ -128 +128 @@
 -constexpr int BPad = 0;
 +constexpr int BPad = 8;
 ```

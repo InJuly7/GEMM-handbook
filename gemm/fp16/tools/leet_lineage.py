@@ -3,9 +3,15 @@ import re
 import driver
 
 
+def without_comments(text):
+    return re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S)
+
+
 def features(s):
     # Track the actual implementation including the host launch, not file names.
     body = s.split("__global__ void __launch_bounds__(256) gemm(", 1)[1].split("constexpr int Stages")[0]
+    body = without_comments(body)
+    named = "st_gmem_C_r" in body
     markers = {
         "thread-m": "blockIdx.y * 128",
         "stage-a": "half *sa = smem",
@@ -26,6 +32,11 @@ def features(s):
         "stripe": "blockIdx.z * gridDim.x",
         "lane-n": "wn + 8 * j + lane % 4 * 2",
     }
+    if named:
+        for mat in "AB":
+            markers["vector-" + mat.lower()] = f"half *st_smem_{mat} = s{mat.lower()} +"
+            markers["async-" + mat.lower()] = f"CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_{mat})), ld_gmem_{mat}, 16);"
+        markers["xor-a"] = "st_smem_A_c = tid % (16 / elems) * elems ^ ((st_smem_A_r & 4) << 1);"
     found = {point for point, marker in markers.items() if marker in body}
     if "read_a(stage, 0);" in body:
         found.add("next-a")
@@ -39,9 +50,15 @@ def features(s):
         raise ValueError("host and device stages differ")
     if ("stripe" in found) != ("BlockSwizzle = true;" in s):
         raise ValueError("mismatched CTA mapping")
-    if ("xor-a" in found) != ("(c ^ ((r & 4) << 1))" in body):
+    read_xor = "ld_smem_A_c = (lane / 16) * 8 ^ ((ld_smem_A_r & 4) << 1);" if named else "(c ^ ((r & 4) << 1))"
+    if ("xor-a" in found) != (read_xor in body):
         raise ValueError("mismatched XOR addressing")
-    if "mma" not in found:
+    if "mma" not in found and named:
+        for mat, index in (("B", "st_reg_B_c"), ("C", "ld_reg_C_c")):
+            layer = "st_gmem" if mat == "C" else "ld_smem" if "stage-b" in found else "ld_gmem"
+            if f"{layer}_{mat}_c = wn + lane % 4 * cols + pair * {index};" not in body:
+                raise ValueError("SIMT input and output columns differ")
+    elif "mma" not in found:
         lane = "wn + 8 * j + lane % 4 * 2" if "lane-n" in found else "wn + lane % 4 * 8 + 2 * j"
         if body.count(lane) != 2:
             raise ValueError("SIMT input and output columns differ")
@@ -57,7 +74,9 @@ def features(s):
     if "mma" in found:
         if body.count("for (int p = 0; p < 2; ++p)") != 2:
             raise ValueError("unexpected manual K16 expansion")
-        if "j < 4; ++j" not in body or "uint32_t ra[4][4], rb[4][2];" not in body:
+        fragments = (("ld_reg_B_c < 4; ++ld_reg_B_c", "uint32_t ra[4][4];", "uint32_t rb[4][2];")
+                     if named else ("j < 4; ++j", "uint32_t ra[4][4], rb[4][2];"))
+        if any(marker not in body for marker in fragments):
             raise ValueError("unexpected fragment scheduling")
         if "wait1" in found and not {"lookahead", "slots3"} <= found:
             raise ValueError("wait_group 1 would allow reading an incomplete tile")

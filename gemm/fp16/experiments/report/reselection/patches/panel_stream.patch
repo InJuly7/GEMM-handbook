@@ -30,35 +30,47 @@
 @@ -43,2 +53,8 @@
 -    // A resident CTA visits tiles separated by the grid size.
 -    for (int tile = blockIdx.x; tile < (M / 128) * (N / 128); tile += gridDim.x) {
-+    unsigned last = 0;
 +    int cursor = blockIdx.x * Step;
 +    const int end = min(cursor + Step, Tail * 256);
-+    for (int round = 0; round < Full / Grid || cursor < end; ++round) {
++    // last 在整个调度循环只初始化一次. 每次处理分片时, 线程 0 在投票前更新它.
++    for (int round = 0, last = 0; round < Full / Grid || cursor < end; ++round) {
 +        const bool split = round >= Full / Grid;
 +        const int tile = split ? Full + cursor / 256 : blockIdx.x + round * Grid;
 +        const int first = split ? cursor % 256 : 0;
 +        const int count = split ? min(256 - first, end - cursor) : 256;
-@@ -92 +108 @@
+@@ -45,0 +62,2 @@
++        // Two warpgroups split M into 64-row halves. A warp stores 16 full rows.
++        const int group = warp / 4;
+@@ -86 +104 @@
+-                const int ld_smem_A_r = (warp / 4) * 64;
++                const int ld_smem_A_r = group * 64;
+@@ -102,3 +120,3 @@
 -        const int tiles = K / 32;
-+        const int tiles = count;
-@@ -94 +110 @@
+-#pragma unroll
 -        for (int i = 0; i < STAGES - 1; ++i) load_tile(i * 32, i);
++        const int tiles = count;
++#pragma unroll
 +        for (int i = 0; i < STAGES - 1; ++i) load_tile((first + i) * 32, i);
-@@ -98 +114 @@
+@@ -108 +126 @@
 -            load_tile(i * 32, i % STAGES);
 +            load_tile((first + i) * 32, i % STAGES);
-@@ -105,0 +122,28 @@
+@@ -115,0 +134,40 @@
 +        }
 +        if (split) {
-+            int index = tile - Full;
-+            int start = index * 256 / Step;
-+            int rank = cursor / Step - start;
-+            unsigned parts = (index * 256 + 255) / Step - start + 1;
++            // P 按 [尾块, 分段, 32 对, 256 线程] 排列, 行列单位是 uint32_t.
++            const int index = tile - Full;
++            const int start = index * 256 / Step;
++            const int rank = cursor / Step - start;
 +            cursor += count;
-+            uint32_t *dst = partials + index * Slots * 8192 + tid;
++            const int st_gmem_P_c = tid;
++            uint32_t *st_gmem_P = partials + index * Slots * 8192 + st_gmem_P_c;
 +#pragma unroll
-+            for (int i = 0; i < 32; ++i) dst[rank * 8192 + i * 256] = acc[i];
++            for (int ld_reg_C_c = 0; ld_reg_C_c < elems_C / 2; ++ld_reg_C_c) {
++                const int st_gmem_P_r = ld_reg_C_c;
++                st_gmem_P[rank * 8192 + st_gmem_P_r * 256] = acc[ld_reg_C_c];
++            }
 +            __syncthreads();
++            const unsigned parts = (index * 256 + 255) / Step - start + 1;
 +            if (tid == 0) {
 +                unsigned old;
 +                ARRIVE_LAST(old, counts + index);
@@ -66,17 +78,24 @@
 +                if (last) counts[index] = 0;
 +            }
 +            __syncthreads();
-+            bool write = __syncthreads_or(tid == 0 && last);
++            const bool write = __syncthreads_or(tid == 0 && last);
 +            __syncthreads();
 +            if (!write) continue;
++
++            // 最后到达的 CTA 每线程读 2 或 3 份, 各 64 个 FP16, 依次相加.
++            const int ld_gmem_P_c = tid;
++            const uint32_t *ld_gmem_P = partials + index * Slots * 8192 + ld_gmem_P_c;
 +#pragma unroll
-+            for (int i = 0; i < 32; ++i) {
-+                half2 value = __hadd2(*reinterpret_cast<half2 *>(dst + i * 256),
-+                                      *reinterpret_cast<half2 *>(dst + 8192 + i * 256));
-+                if (parts == 3) value = __hadd2(value, *reinterpret_cast<half2 *>(dst + 16384 + i * 256));
-+                acc[i] = *reinterpret_cast<uint32_t *>(&value);
++            for (int ld_gmem_P_r = 0; ld_gmem_P_r < elems_C / 2; ++ld_gmem_P_r) {
++                half2 value = __hadd2(*reinterpret_cast<const half2 *>(ld_gmem_P + ld_gmem_P_r * 256),
++                                      *reinterpret_cast<const half2 *>(ld_gmem_P + 8192 + ld_gmem_P_r * 256));
++                if (parts == 3) {
++                    value = __hadd2(value, *reinterpret_cast<const half2 *>(ld_gmem_P + 16384 + ld_gmem_P_r * 256));
++                }
++                const int st_reg_C_c = ld_gmem_P_r;
++                acc[st_reg_C_c] = *reinterpret_cast<uint32_t *>(&value);
 +            }
-@@ -125,5 +169,6 @@
+@@ -138,5 +196,6 @@
 -    if (Smem > 49152) configure_smem(gemm_fp16_grid_312, Smem);
 -    return benchmark(argc, argv, [](auto a, auto b, auto c) {
 -        dim3 grid(312);

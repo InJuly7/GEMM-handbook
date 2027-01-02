@@ -41,18 +41,23 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../mma.cu#L77)相对基线 [vector_b](../vector_b.cu) 的差分节选.
+[本版关键代码](../mma.cu#L96)相对基线 [vector_b](../vector_b.cu) 的差分节选.
 
 ```diff
--    half2 acc[8][4] = {};
+-    half2 acc[rows][cols / pair] = {};
 +    uint32_t acc[4][4][2] = {};
-+                    ra[i][h] = *reinterpret_cast<const uint32_t *>(ap + r * 16 + c);
-+                    rb[j][h] = __half_as_ushort(bp[r * LDB + c]) | (uint32_t(__half_as_ushort(bp[(r + 1) * LDB + c])) << 16);
--                for (int j = 0; j < 4; ++j) acc[i][j] = __hfma2(a, b[j], acc[i][j]);
-+                    HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
-+            int offset = (row + m + 16 * i) * N + col + wn + j * 8 + lane % 4 * 2;
-+            *reinterpret_cast<uint32_t *>(C + offset) = acc[i][j][0];
-+            *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[i][j][1];
++                    ra[st_reg_A_r][st_reg_A_c] = *reinterpret_cast<const uint32_t *>(ap + ld_smem_A_r * 16 + ld_smem_A_c);
++                    rb[st_reg_B_c][st_reg_B_r] = __half_as_ushort(bp[ld_smem_B_r * LDB + ld_smem_B_c])
++                                               | (uint32_t(__half_as_ushort(bp[(ld_smem_B_r + 1) * LDB + ld_smem_B_c])) << 16);
+-                    acc[st_reg_C_r][st_reg_C_c] = __hfma2(a, b[ld_reg_B_c], acc[st_reg_C_r][st_reg_C_c]);
++                    HMMA16816(acc[st_reg_C_r][st_reg_C_c][0], acc[st_reg_C_r][st_reg_C_c][1],
++                              ra[ld_reg_A_r][0], ra[ld_reg_A_r][1], ra[ld_reg_A_r][2], ra[ld_reg_A_r][3],
++                              rb[ld_reg_B_c][0], rb[ld_reg_B_c][1],
++                              acc[st_reg_C_r][st_reg_C_c][0], acc[st_reg_C_r][st_reg_C_c][1]);
+-            *reinterpret_cast<half2 *>(C + st_gmem_C_r * N + col + st_gmem_C_c) = acc[ld_reg_C_r][ld_reg_C_c];
++            const int st_gmem_C = st_gmem_C_r * N + col + wn + ld_reg_C_c * 8 + st_gmem_C_c;
++            *reinterpret_cast<uint32_t *>(C + st_gmem_C) = acc[ld_reg_C_r][ld_reg_C_c][0];
++            *reinterpret_cast<uint32_t *>(C + st_gmem_C + 8 * N) = acc[ld_reg_C_r][ld_reg_C_c][1];
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -75,7 +80,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 为组成 A 的 16x16 片段, 每个 lane 要计算四个地址并加载四份数据. warp 级片段加载可以直接得到指令需要的分布.
 
-**策略** 在[本版计算循环](../mma.cu#L62)让各 lane 提供行地址, 用 ldmatrix.x4 取代手动组装 A, B 保持原样. 共享内存布局不变, 因此冲突与短依赖可能仍在.
+**策略** 在[本版计算循环](../mma.cu#L71)让各 lane 提供行地址, 用 ldmatrix.x4 取代手动组装 A, B 保持原样. 共享内存布局不变, 因此冲突与短依赖可能仍在.
 
 基线 `mma` / A `ldmatrix_a`
 

@@ -76,7 +76,9 @@ H20-3e，78 SM。M、N、K 顺序固定。表中时间是正序与逆序共 14 �
 
 **只测一个 kernel** 进入源码所在目录按文件头编译. 122 个程序共用 [benchmark.hpp](benchmark.hpp) 做初始化、cuBLAS 参考、校验与计时. 预排 B 的版本另用 [packed.hpp](packed.hpp). 每份源码在 GEMM 上方标明输入输出、线程分工和实际启动参数.
 
-以 [grid_312](mainline/grid_312.cu#L124) 为例, 文件顶部包含公共头, 底部的 Lambda 直接发射本版 kernel. `Stages` 和 `Smem` 用于记录流水级数及动态共享内存字节数.
+主线按[CUDA 代码规范](../../.agents/skills/kernel-tune/references/cuda-style.md)标出每线程元素数、源和目标坐标. 例如 `ld_gmem_A_c` 是 A 的全局读列偏移, `st_smem_A_c` 是共享写列偏移. [dual_async](mainline/dual_async.cu) 在写入和读取共享 A 时使用相同的 XOR 置换. [WGMMA SS](mainline/wgmma_panel.cu) 由整个 warpgroup 通过描述符读取面板.
+
+以 [grid_312](mainline/grid_312.cu#L137) 为例, 文件顶部包含公共头, 底部的 Lambda 直接发射本版 kernel. `Stages` 和 `Smem` 用于记录流水级数及动态共享内存字节数.
 
 ```cuda
 int main(int argc, char **argv) {
@@ -145,7 +147,7 @@ bash gemm/fp16/tools/analyze.sh all
 python3 -B gemm/fp16/tools/report.py --out "$OUT"
 ```
 
-**如何核对历史数据** [迁移清单](tools/driver_manifest.json)记录最初采样版和当前 Lambda 版的源码、公共头、补丁和 GEMM 指令指纹. 报告保留原批次的计时和 NCU 数据, 采样热点行号对应当时的源文件. 新采集的 `source.sha` 同时记录源码及依赖头, 旧二进制需重新构建.
+**如何核对历史数据** [迁移清单](tools/driver_manifest.json)记录最初采样版和当前 Lambda 版的源码、公共头、补丁和 GEMM 指令指纹. 16 个主线文件和 19 个补丁变体按每线程元素数改写后, 在 H20 上用 CUDA 12.8 和 `sm_90a` 编译, GEMM 指令编码与改写前逐一相同. 报告保留原批次的计时和 NCU 数据, 采样热点行号对应当时的源文件. 新采集的 `source.sha` 同时记录源码及依赖头, 旧二进制需重新构建.
 
 **历史复算** [失败实验的同卡样本](experiments/report/mainline/transition.json)单独保存, 与旧批次分开复算. 在仓库根目录使用完整的 `codex-output/fp16` 归档和[分步采集](experiments/report/steps/measurements.json), Humming 当前实现改用[单文件快照](experiments/report/standalone/measurements.json). [配对记录](experiments/report/mainline/README.md)保留批次, 计时与现行门槛判定. 下面的命令依次重建单页和对应记录, 路线, 原始顺序与配对索引, 或全部归档报告. 生成前核对原始计时与 KDA 数据签名. 现行主线仅 thread_tile_4x8 起算. [重选快照](experiments/report/reselection/measurements.json)保存新增实测. `--page 12` 只重建归档中间版及对应记录.
 

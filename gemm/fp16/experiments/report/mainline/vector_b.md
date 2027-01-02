@@ -4,7 +4,7 @@
 
 ## 捕获范围
 
-- 测量 ID `p05_vector_b`, 采样 SHA-256 `c89155f4b6c1c47c2761c4c862127205f6c787c556880bde54aed0effc51dbb4`, 当前 .cu SHA-256 `70a857a59eaf84a72168ac8da52bf80a98176271492471022f0ee32e2f815f8e`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
+- 测量 ID `p05_vector_b`, 采样 SHA-256 `c89155f4b6c1c47c2761c4c862127205f6c787c556880bde54aed0effc51dbb4`, 当前 .cu SHA-256 `3af1d165e7311b53011aa104b26fb8ec0b0d9ba4a900aec05671f3d729affd32`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
 - H20-3e, sm_90a, CUDA 12.8.93, 驱动 580.105.08, NCU 2025.1.1. CUDA Event 预热 5 次, 每序 7 批, 每批 3 次. 输入种子 0x12345678 和 0x9abcdef0. 无 profiler 计时.
 - `p05_vector_b.ncu-rep` 只取均匀随机输入第 6 次匹配启动, kernel replay, cache-control all, clock-control base. KDA `gemm(const __half *, const __half *, __half *, int, int, int)`, 118/123 项有效, 原始 2133 项. 未解析项见 `codex-output/fp16/leet/kda/coverage.json`, 不按 0 处理.
 - 设备与计数来自 `codex-output/fp16/leet/kda/metrics_all_p05_vector_b.json`. `sm__sass_thread_inst_executed_op_hfma_pred_on.avg.peak_sustained` = 128, 每条 HFMA2 为 2 个 FP16 FMA. 按 78 SM 和 1.98 GHz 估算. NCU 实测 SM 时钟 1.828 GHz. 显存峰值用位宽 / 8 乘双倍显存时钟.

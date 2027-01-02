@@ -17,7 +17,7 @@ LESSONS = {
 # title, code locator on the baseline, observation, analysis, strategy, counters
 CANDIDATES = {
     "p01_thread8": (
-        "每线程从 4 行扩至 8 行", "half2 b[4]",
+        "每线程从 4 行扩至 8 行", "constexpr int rows = 4",
         "普通全局读共 {ldg} 百万条, 长依赖占 PC 样本的 {long}, 远高于计算管线限流的 {math}.",
         "同一段 B 在相邻的 M 向 CTA 中反复读取. 增大每线程行数能让一次 B 加载服务更多输出, 但不会减少每个输出所需的乘加.",
         "把每线程的累加器从 4x8 扩至 8x8, CTA 高度随之翻倍. 预计 B 加载次数减半, 代价是更多寄存器可能压低驻留率.",
@@ -61,10 +61,11 @@ lesson("p02_stage_a", "CTA 共用 A",
        "half *sa =",
        {"ldg": "全局 A 只按 CTA 搬运一次", "shared": "A 的多次消费改走共享内存", "conflict": "共享读引入 bank 冲突"},
        "两次 CTA 同步分别防止提前读和提前覆盖. 节时 {gain}, 即使长依赖样本占比上升, 占比也不能直接换算成绝对等待时间.",
-       "A 显著减少全局加载, 虽然 DRAM 读取量增加, 整核依然提速.")
+       "A 显著减少全局加载, 虽然 DRAM 读取量增加, 整核依然提速.",
+       fragments=("half *sa =", "constexpr int elems", "int x = tid", "sa[p * 2048", "__syncthreads();", "half2 a ="))
 
 CANDIDATES["p03_stage_b"] = (
-    "把 B 也暂存到共享内存", "b[j] =",
+    "把 B 也暂存到共享内存", "b[st_reg_B_c] =",
     "普通全局读为 {ldg} 百万条, 长依赖占 PC 样本的 {long}, 高于短依赖的 {short}.",
     "两个 M 向 warp 和同一 warp 中不同行的线程共享 B 的列范围. 当前 B 的复用依靠缓存, 每个读者都要发出请求.",
     "用现有同步点一起发布 B 的 32x128 分块, 让多个线程复用. 需要再占 8 KiB 共享内存, 并可能增加共享访问等待.",
@@ -78,10 +79,11 @@ lesson("p03_stage_b", "CTA 共用 B",
        "*sb = smem",
        {"ldg": "相同 B 值在 CTA 内复用", "shared": "B 改从共享内存读取", "read": "实际显存读取增加, L2 命中率也下降"},
        "两块共享缓冲合计 16 KiB. 减少加载指令和长依赖等待后节时 {gain}, 不能把收益归因于减少显存流量.",
-       "A 减少全局读和共享写指令, 即便短依赖样本占比提高, 配对结果仍有净收益.")
+       "A 减少全局读和共享写指令, 即便短依赖样本占比提高, 配对结果仍有净收益.",
+       fragments=("half *sb =", "int LDB", "sb[p * 2048", "b[st_reg_B_c] ="))
 
 CANDIDATES["p04_vector_a"] = (
-    "A 改用 16 B 向量搬运", "sa[p * 2048 + x]",
+    "A 改用 16 B 向量搬运", "sa[p * 2048 + (st_smem_A_r",
     "普通全局读和共享写各 {ldg} 百万条, 源码中每条 A 拷贝只传 2 B.",
     "A 的每个 K16 片段在行内连续, 可分给两个线程各取 8 个 half. 向量化能减少指令, 不一定减少访存扇区.",
     "让两线程分担一行, 用一次 16 B 的读写搬 8 个元素. 要保证两端地址对齐, 并检查共享写冲突.",
@@ -92,13 +94,15 @@ lesson("p04_vector_a", "A 向量搬运",
        "A 每次搬 8 个 half. 拷贝指令减少, 全局读扇区数保持不变.",
        SIMT + "每个 K16 面板中, 两个线程合作拷贝 A 的一行, 每线程用 int4 搬 16 B. B 仍逐个 half 搬运.", 1,
        "A 已向量化, B 仍按标量拷贝. 全局读仍有 {ldg} 百万条, 共享写有 {stshared} 百万条.",
-       "const int ar",
+       "const int st_smem_A_r",
        {"ldg": "A 的 8 次标量读合并成一次向量读", "readsec": "读取同一批数据, 扇区总数未变", "wconf": "共享写冲突小幅增加"},
        "行跨度和 K16 起点均保证 16 B 对齐. 指令减少带来 {gain} 节时, 不能外推到未对齐的切片.",
-       "A 继续减少搬运指令. 全局读扇区数没有下降, DRAM 读取量还有增加, 收益来自指令路径的改善.")
+       "A 继续减少搬运指令. 全局读扇区数没有下降, DRAM 读取量还有增加, 收益来自指令路径的改善.",
+       excerpts=[("A 的线程起点", ["ld_gmem_A_r =", "ld_gmem_A_c ="], ["ld_gmem_A_r =", "ld_gmem_A_c ="]),
+                 ("搬运宽度", ["sa[p * 2048"], ["int4 *>(st_smem_A)"])])
 
 CANDIDATES["p05_vector_b"] = (
-    "B 改用 16 B 向量搬运", "sb[p * 2048 + x]",
+    "B 改用 16 B 向量搬运", "sb[p * 2048 + (st_smem_B_r",
     "普通全局读有 {ldg} 百万条, 仍需处理 {readsec} 百万扇区. B 的每行有 128 个连续 half.",
     "每个 K16 面板里, 一个线程用一次向量拷贝处理 A, 却要为 B 做 8 次标量拷贝. B 成了搬运指令的主要来源.",
     "将 16 个线程分配给 B 的同一行, 每线程连续复制 16 B. 向量地址须对齐, 并须复查共享写冲突和 DRAM 读取量.",
@@ -109,10 +113,12 @@ lesson("p05_vector_b", "B 向量搬运",
        "A 和 B 均以 16 B 为单位加载. 拷贝指令减少后, 主要工作转到共享读取与 half2 乘加.",
        SIMT + "每个 K16 面板由两个线程复制 A 的一行, 16 个线程复制 B 的一行. 每线程对 A 和 B 各搬 16 B.", 1,
        "全局读已经降至 {ldg} 百万条, 普通共享读却有 {shared} 百万条. SIMT 路径仍需按每对元素组织乘加.",
-       "const int bk",
+       "const int st_smem_B_r",
        {"ldg": "每线程每片只需一次 B 向量读", "stshared": "对应的共享写也合并", "read": "实际 DRAM 字节未随指令减少"},
        "同一行的每组 8 个连续 half 以 int4 读写, 要求起点按 16 B 对齐. 两序平均节时 {gain}.",
-       "A 大幅压缩动态指令, 即使出现局部内存访问仍最快. B 的写扇区数接近减半, 但共享读指令增加, 两组输入均回退.")
+       "A 大幅压缩动态指令, 即使出现局部内存访问仍最快. B 的写扇区数接近减半, 但共享读指令增加, 两组输入均回退.",
+       excerpts=[("B 的线程起点", ["ld_gmem_B_r =", "ld_gmem_B_c ="], ["ld_gmem_B_r =", "ld_gmem_B_c ="]),
+                 ("搬运宽度", ["sb[p * 2048"], ["int4 *>(st_smem_B)"])])
 
 CANDIDATES.update({
     "p06_mma": (
@@ -123,7 +129,7 @@ CANDIDATES.update({
         ("hm", "指令", "shared", "local", "barrier"),
     ),
     "q01_lanes": (
-        "仅重排 SIMT 的列归属", "const int n = wn",
+        "仅重排 SIMT 的列归属", "const int ld_smem_B_c = wn",
         "全局写请求对应 {writesec} 百万扇区. 写完 64 MiB 的 C 按 32 B 一扇区算, 理想连续覆盖只需约 2.097 百万扇区.",
         "四个相邻 lane 在同一次写中相隔 8 列. 缩短间距可能提高单条指令覆盖的扇区利用率.",
         "把相邻 lane 的列间距改成 2, 同步调整 B 读取和 C 写回的列号. 代价是原来的连续共享读可能被拆开.",
@@ -142,10 +148,11 @@ lesson("p06_mma", "warp 级 MMA",
        {"hm": "转到稠密 Tensor Core 路径", "指令": "每次矩阵操作覆盖更多乘加", "local": "片段和累加值并存, 出现寄存器溢出"},
        "片段布局随指令一起改变, 无法单独归因给写回重排. 编译日志记录 56 B 溢出写和 52 B 溢出读, 整体仍节时 {gain}.",
        "A 将普通共享读指令减半, 局部内存访问也减少. 短依赖占比上升, 仍需继续检查共享读取.",
-       fragments=("half2 acc", "uint32_t acc", "ra[i][h]", "rb[j][h]", "__hfma2(", "HMMA16816(acc", "int offset =", "C + offset"))
+       fragments=("half2 acc", "uint32_t acc", "ra[st_reg_A_r][st_reg_A_c]", "rb[st_reg_B_c][st_reg_B_r]", "bp[(ld_smem_B_r + 1)", "__hfma2(",
+                  "HMMA16816(acc", "ra[ld_reg_A_r][0]", "rb[ld_reg_B_c][0]", "acc[st_reg_C_r][st_reg_C_c][1]);", "const int st_gmem_C =", "C + st_gmem_C"))
 
 CANDIDATES["p07_ld_a"] = (
-    "用 ldmatrix.x4 装载 A", "ra[i][h] =",
+    "用 ldmatrix.x4 装载 A", "ra[st_reg_A_r][st_reg_A_c] =",
     "普通共享读有 {shared} 百万条, 读冲突有 {conflict} 百万次, HMMA 稠密路径仅达到持续峰值的 {hm}.",
     "为组成 A 的 16x16 片段, 每个 lane 要计算四个地址并加载四份数据. warp 级片段加载可以直接得到指令需要的分布.",
     "让各 lane 提供行地址, 用 ldmatrix.x4 取代手动组装 A, B 保持原样. 共享内存布局不变, 因此冲突与短依赖可能仍在.",
@@ -159,7 +166,8 @@ lesson("p07_ld_a", "A 的矩阵片段加载",
        "LDMATRIX_X4(ra",
        {"shared": "A 改用矩阵加载, 不再算作普通共享读", "local": "局部内存扇区数下降", "short": "短依赖在样本中的占比上升"},
        "每个 lane 提供一段 16 B 的首地址, 由 warp 协作装入片段. 节时 {gain}, 但共享读冲突几乎没变.",
-       "A 让读冲突减少约四分之三. B 消除了普通共享读, 但冲突和寄存器用量上升, 两组输入都变慢.")
+       "A 让读冲突减少约四分之三. B 消除了普通共享读, 但冲突和寄存器用量上升, 两组输入都变慢.",
+       fragments=("int ld_smem_A_", "ra[st_reg_A_r][st_reg_A_c]", "uint32_t ld_smem_A =", "LDMATRIX_X4(ra"))
 
 CANDIDATES.update({
     "p08_pad_b": (
@@ -170,7 +178,7 @@ CANDIDATES.update({
         ("conflict", "short", "hm", "wconf", "smem"),
     ),
     "q02_ld_b": (
-        "保持行距 128, 仅替换 B 的加载", "rb[j][h] =",
+        "保持行距 128, 仅替换 B 的加载", "rb[st_reg_B_c][st_reg_B_r] =",
         "A 已用矩阵加载, 仍有 {shared} 百万条普通共享读, 每调度器每活跃周期仅 {eligible} 个可发射 warp.",
         "手动拼装一个 B 寄存器要沿 K 读两个 half 再移位合并. 转置片段加载可合并这组操作, 但没有消除同列的 bank 重合.",
         "用 ldmatrix.x2.trans 装入 B, 保持原共享布局. 复查冲突和寄存器压力是否抵消指令节省.",
@@ -202,7 +210,7 @@ lesson("matrix_b_async_a", "B 转置矩阵加载",
        "在 A 已异步搬运时节时 {gain}. 在 pad_b 上单改 B 转置加载曾回退, 收益依赖基线.", "")
 
 CANDIDATES["p09_ld_b"] = (
-    "填充后用转置片段加载 B", "rb[j][h] =",
+    "填充后用转置片段加载 B", "rb[st_reg_B_c][st_reg_B_r] =",
     "普通共享读仍有 {shared} 百万条, 短依赖占 {short}, HMMA 达到稠密持续峰值的 {hm}.",
     "行距填充减少了 bank 冲突, 但 B 仍需两次标量读再拼装. 现在可单独验证转置加载是否值得.",
     "用 ldmatrix.x2.trans 直接取得 B 寄存器片段, 维持 136 行距. 片段同时存活可能增加寄存器占用.",
@@ -220,7 +228,8 @@ lesson("p09_ld_b", "B 转置片段加载",
         "occupancy": "可驻留 warp 减少", "hm": "有效矩阵发射未改善"},
        "节时 {gain}, 未达到现行准入条件. [后续消融](../../../mainline/report/async_a.md)显示可在仅 A 异步时重新评估该技术.",
        "A 让共享读冲突接近零, 写冲突也没有增加. 本项收益只能相对 10 版解释.",
-       fragments=("for (int h", "int r =", "rb[j][h]", "bp + (lane", "LDMATRIX_X2_T(rb"))
+       excerpts=[("读取 B", ["ld_smem_B_r =", "ld_smem_B_c =", "rb[st_reg_B_c][st_reg_B_r]", "bp[(ld_smem_B_r + 1)"],
+                  ["bp + (lane", "LDMATRIX_X2_T(rb"])])
 
 CANDIDATES["p10_xor_a"] = (
     "对 A 的共享列地址做 XOR 置换", "const int physical",
@@ -280,11 +289,11 @@ lesson("p12_async_a", "A 的 XOR 与 B 异步搬运",
        "B 用转置矩阵加载, A 用 XOR 寻址. 双路异步搬运省掉寄存器中转, 仍需等待本组完成.",
        ASYNC + "等待完成并做 CTA 同步后, 用 ldmatrix 取 A 和转置 B.", 1,
        "长依赖和屏障分别占 {long} 和 {barrier}. 当前只有一个缓冲槽, 计算期间不能覆盖同一槽的数据.",
-       "CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)",
+       "CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_B)",
        {"conflict": "A 同步调整共享读写地址", "ldg": "B 不再经寄存器中转", "ca": "两路共用异步组", "reg": "每线程寄存器增加", "barrier": "屏障样本占比上升"},
        "两项共同节时 {gain}. 单改 XOR 回退, 单改 B 异步也未达到门槛. 详见[基线上的消融](matrix_b_async_a.md).",
        "A 只付出了容量代价, B 虽减少显存读取却未达门槛, C 的反向消融回退.",
-       fragments=("const int physical", "int4 *>(ad)", "int4 *>(bd)", "CP_ASYNC_CA(uint32_t", "CP_ASYNC_COMMIT_GROUP();", "CP_ASYNC_WAIT_GROUP(0);", "generic_to_shared(ap", "rb[j][h] =", "generic_to_shared(bp", "LDMATRIX_X2_T(rb"),
+       fragments=("const int st_smem_A_c", "const int ld_smem_A_c", "int4 *>(st_smem_B)", "CP_ASYNC_CA(uint32_t"),
        timing="本步用 followup, 方向 B 用 cleanL, A 和 C 及下方组合用 finalL (extra), 其中 dual_async 另有同批计时.",
        dependency="另记 D 为提前搬运下一块, E 和 F 分别为提前取 A 或 B 的首个 K16 片段. D 依赖双槽 A 防止覆盖. 以下直接与 dual_async 配对, 使用各组合自己的 NCU 计数.",
        combos=[
@@ -335,6 +344,7 @@ lesson("p13_slots", "双槽容量对照",
        {"smem": "同时保留两个 K32 分块", "occupancy": "实测驻留率变化很小", "long": "未提前搬运, 长依赖没有下降"},
        "节时 {gain}. 此步不能单独通过准入. 保留它可分开测量缓冲空间和流水重叠的代价.",
        "A 显著降低长依赖占比, 但短依赖和屏障占比上升, 净收益低于 1%.",
+       fragments=("constexpr int STAGES", "constexpr int Stages", "load_tile(k,", "compute_tile(0)", "compute_tile((k / 32)"),
        timing="13 版耗时列来自 cleanL, 本页所有配对均来自 finalL (extra), 使用同批 13 版复测数据.",
        dependency="另记 B 为提前取 A 首片, C 为提前取 B 首片. 固定双槽, 直接用本版与各组合在 finalL 的原始日志重算. [关闭重叠的消融](../controls/q06_no_overlap.md)以 16 版为直接基线.",
        combos=[
@@ -416,7 +426,7 @@ CANDIDATES.update({
         "轮转三个槽, 仍然等待所有提交组. 新增一个 K32 的存储和序言开销.",
         ("smem", "reg", "long", "hm")),
     "q09_next_b": (
-        "再提前读取 B 首片", "read_b(stage, p)",
+        "再提前读取 B 首片", "read_b(stage, p, rb)",
         "短依赖占 {short}, 每线程已用 {reg} 个寄存器, B 仍在算前读取.",
         "若转置加载仍导致 MMA 等待, 提前读取 B 可增加指令间距. 两路片段同时存活可能增加寄存器压力.",
         "换槽后依次先取 A 和 B 首片再发下一块. 新产物还带 LTC128B 提示, 不能把变化全归给预取.",
@@ -454,10 +464,10 @@ LESSONS["m00_base"] = dict(
     cta="128x128x32", warp="64x32x32", stages=2, anchor="const unsigned src =",
     excerpts=(
         ("计时外预排 B", (), ("dst[n * K + k]",)),
-        ("计时内取 B", ("const half *bs =", "CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd))"),
+        ("计时内取 B", ("const half *ld_gmem_B =", "CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_B))"),
          ("const unsigned src =", "CP_ASYNC_CG(addr, reinterpret_cast<const int4 *>(B)")),
         ("B 片段", ("LDMATRIX_X2_T(rb",), ("LDMATRIX_X2(b[j]",)),
-        ("输出", ("*reinterpret_cast<uint32_t *>(C + offset)",), ("half2 factor = weights", "*dest = val;"))),
+        ("输出", ("*reinterpret_cast<uint32_t *>(C + st_gmem_C)",), ("half2 factor = weights", "*dest = val;"))),
     changes={"readsec": "B 改为按列连续存放, 相邻 lane 跨列取数",
              "ca": "原先两路 cp.async.ca 允许经过 L1", "cg": "本版用 cp.async.cg 绕过 L1",
              "smem": "两级流水之外增加独立写回区和通道系数区",
@@ -654,7 +664,7 @@ LESSONS["wgmma_panel"] = dict(
     **NATIVE_TILE, title="B 共享面板与 WGMMA SS", summary="保持行主序输入. 用共享描述符取代显式片段加载.",
     work=NATIVE_WORK + "一个 CTA 负责一个输出块.", anchor="auto offset_b",
     excerpts=[("B 共享布局", ["constexpr int LDB"], ["return (n / 64)"]),
-              ("取数与计算", ["LDMATRIX_X2_T(rb", "HMMA16816(acc"], ["uint64_t db =", "WGMMA_M64N128K16_F16F16F16(acc"]),
+              ("取数与计算", ["LDMATRIX_X2_T(rb", "HMMA16816(acc"], ["uint64_t desc_B =", "WGMMA_M64N128K16_F16F16F16(acc"]),
               ("等待", [], ["WGMMA_WAIT_GROUP(0);"])],
     changes={"hm": "原 warp MMA 路径退出", "wg": "整核走 warpgroup 指令, 两条路径的峰值不同",
              "指令": "省去独立的片段加载和多次小 MMA", "reg": "A/B 不再显式持有寄存器片段",

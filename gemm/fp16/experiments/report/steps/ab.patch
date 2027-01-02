@@ -6,6 +6,6 @@
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a async_a.cu -lcublas -o bench && ./bench
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a ab.cu -lcublas -o bench && ./bench
-@@ -51 +51 @@
--            *reinterpret_cast<int4 *>(bd) = *reinterpret_cast<const int4 *>(bs);
-+            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
+@@ -59 +59 @@
+-            *reinterpret_cast<int4 *>(st_smem_B) = *reinterpret_cast<const int4 *>(ld_gmem_B);
++            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_B)), ld_gmem_B, 16);

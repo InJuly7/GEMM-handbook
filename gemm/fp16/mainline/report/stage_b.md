@@ -41,17 +41,14 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../stage_b.cu#L25)相对基线 [stage_a](../stage_a.cu) 的差分节选.
+[本版关键代码](../stage_b.cu#L33)相对基线 [stage_a](../stage_a.cu) 的差分节选.
 
 ```diff
--    half *sa = smem;
-+    half *sa = smem, *sb = smem + 4096;
-+    constexpr int LDB = 128;
-+                sb[p * 2048 + x] = B[(k + p * 16 + x / 128) * N + col + x % 128];
--                b[j] = *reinterpret_cast<const half2 *>(&B[(k + t) * N + col + n]);
-+                b[j] = *reinterpret_cast<const half2 *>(&sb[t * LDB + n]);
--constexpr int BPad = -128;
-+constexpr int BPad = 0;
++        half *sb = smem + 4096;
++        constexpr int LDB = 128;
++                sb[p * 2048 + (st_smem_B_r * LDB + st_smem_B_c)] = B[ld_gmem_B_r * N + col + ld_gmem_B_c];
+-                b[st_reg_B_c] = *reinterpret_cast<const half2 *>(&B[ld_gmem_B_r * N + col + ld_gmem_B_c]);
++                b[st_reg_B_c] = *reinterpret_cast<const half2 *>(&sb[ld_smem_B_r * LDB + ld_smem_B_c]);
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -74,7 +71,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** A 的每个 K16 片段在行内连续, 可分给两个线程各取 8 个 half. 向量化能减少指令, 不一定减少访存扇区.
 
-**策略** 在[本版计算循环](../stage_b.cu#L34)让两线程分担一行, 用一次 16 B 的读写搬 8 个元素. 要保证两端地址对齐, 并检查共享写冲突.
+**策略** 在[本版计算循环](../stage_b.cu#L46)让两线程分担一行, 用一次 16 B 的读写搬 8 个元素. 要保证两端地址对齐, 并检查共享写冲突.
 
 基线 `stage_b` / A `vector_a`
 

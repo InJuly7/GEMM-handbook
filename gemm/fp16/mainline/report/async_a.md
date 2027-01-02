@@ -41,17 +41,17 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../async_a.cu#L50)相对基线 [pad_b](../pad_b.cu) 的差分节选.
+[本版关键代码](../async_a.cu#L58)相对基线 [pad_b](../pad_b.cu) 的差分节选.
 
 ```diff
 @@ -10,0 +11,3 @@
 +#define CP_ASYNC_COMMIT_GROUP() asm volatile("cp.async.commit_group;\n" ::)
 +#define CP_ASYNC_WAIT_GROUP(n) asm volatile("cp.async.wait_group %0;\n" ::"n"(n))
 +#define CP_ASYNC_CA(dst, src, bytes) asm volatile("cp.async.ca.shared.global [%0], [%1], %2;\n" ::"r"(dst), "l"(src), "n"(bytes))
-@@ -47 +50 @@
--            *reinterpret_cast<int4 *>(ad) = *reinterpret_cast<const int4 *>(as);
-+            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(ad)), as, 16);
-@@ -49,0 +53,2 @@
+@@ -55 +58 @@
+-            *reinterpret_cast<int4 *>(st_smem_A) = *reinterpret_cast<const int4 *>(ld_gmem_A);
++            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_A)), ld_gmem_A, 16);
+@@ -57,0 +61,2 @@
 +        CP_ASYNC_COMMIT_GROUP();
 +        CP_ASYNC_WAIT_GROUP(0);
 ```

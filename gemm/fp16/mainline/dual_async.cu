@@ -31,7 +31,6 @@ __global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const ha
     const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
     const int row = blockIdx.y * 128, col = blockIdx.x * 128;
     const int wm = (warp % 2) * 64, wn = (warp / 2) * 32;
-    const int m = wm + lane / 4;
     if (row >= M || col >= N) return;
     constexpr int STAGES = 1;
     // Two K=16 panels inside one K=32 stage.
@@ -39,17 +38,25 @@ __global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const ha
     half *sa = smem, *sb = smem + STAGES * 4096;
     constexpr int LDB = 136;
     auto load_tile = [&](int k, int stage) {
-        const int ar = tid / 2, ak = tid % 2 * 8;
-        const int bk = tid / 16, bn = tid % 16 * 8;
-        const int physical = ak ^ ((ar & 4) << 1);
+        // 全局列偏移相对 K16 面板起点 (A) 或 CTA 起点 (B).
+        // K32 分为两个 K16 面板. 每个面板, 每个线程为每个参与搬运的矩阵复制 8 个 FP16.
 #pragma unroll
         for (int p = 0; p < 2; ++p) {
-            half *ad = sa + (p * STAGES + stage) * 2048 + ar * 16 + physical;
-            half *bd = sb + (p * STAGES * 16 + stage * 16 + bk) * LDB + bn;
-            const half *as = A + (row + ar) * K + k + p * 16 + ak;
-            const half *bs = B + (k + p * 16 + bk) * N + col + bn;
-            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(ad)), as, 16);
-            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
+            constexpr int elems = 128 * 16 / 256;
+            const int st_smem_A_r = tid / (16 / elems);
+            const int st_smem_A_c = tid % (16 / elems) * elems ^ ((st_smem_A_r & 4) << 1);
+            const int st_smem_B_r = tid / (128 / elems);
+            const int st_smem_B_c = tid % (128 / elems) * elems;
+            half *st_smem_A = sa + (p * STAGES + stage) * 2048 + st_smem_A_r * 16 + st_smem_A_c;
+            half *st_smem_B = sb + (p * STAGES * 16 + stage * 16 + st_smem_B_r) * LDB + st_smem_B_c;
+            const int ld_gmem_A_r = row + tid / (16 / elems);
+            const int ld_gmem_A_c = tid % (16 / elems) * elems;
+            const int ld_gmem_B_r = k + p * 16 + tid / (128 / elems);
+            const int ld_gmem_B_c = tid % (128 / elems) * elems;
+            const half *ld_gmem_A = A + ld_gmem_A_r * K + k + p * 16 + ld_gmem_A_c;
+            const half *ld_gmem_B = B + ld_gmem_B_r * N + col + ld_gmem_B_c;
+            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_A)), ld_gmem_A, 16);
+            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_B)), ld_gmem_B, 16);
         }
         CP_ASYNC_COMMIT_GROUP();
         CP_ASYNC_WAIT_GROUP(0);
@@ -58,25 +65,40 @@ __global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const ha
     auto compute_tile = [&](int stage) {
 #pragma unroll
         for (int p = 0; p < 2; ++p) {
+            uint32_t ra[4][4];
+            // 每 lane 读 32 个 A 元素, 每片 8 个 FP16.
+            constexpr int elems_A = 4 * 8;
             const half *ap = sa + (p * STAGES + stage) * 2048;
+#pragma unroll
+            for (int st_reg_A_r = 0; st_reg_A_r < elems_A / 8; ++st_reg_A_r) {
+                const int ld_smem_A_r = wm + st_reg_A_r * 16 + lane % 16;
+                const int ld_smem_A_c = (lane / 16) * 8 ^ ((ld_smem_A_r & 4) << 1);
+                const uint32_t ld_smem_A = __cvta_generic_to_shared(ap + ld_smem_A_r * 16 + ld_smem_A_c);
+                LDMATRIX_X4(ra[st_reg_A_r][0], ra[st_reg_A_r][1], ra[st_reg_A_r][2], ra[st_reg_A_r][3], ld_smem_A);
+            }
+
+            uint32_t rb[4][2];
+            // x2.trans 由前 16 个 lane 提供行地址, 全部 lane 每次各收 4 个 FP16.
+            constexpr int elems_B = 4 * 4;
             const half *bp = sb + (p * STAGES + stage) * 16 * LDB;
-            uint32_t ra[4][4], rb[4][2];
 #pragma unroll
-            for (int i = 0; i < 4; ++i) {
-                int r = wm + i * 16 + lane % 16, c = (lane / 16) * 8;
-                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + (c ^ ((r & 4) << 1)));
-                LDMATRIX_X4(ra[i][0], ra[i][1], ra[i][2], ra[i][3], addr);
+            for (int st_reg_B_c = 0; st_reg_B_c < elems_B / 4; ++st_reg_B_c) {
+                const int ld_smem_B_r = lane % 16;
+                const int ld_smem_B_c = st_reg_B_c * 8;  // warp 内列偏移
+                const uint32_t ld_smem_B = __cvta_generic_to_shared(bp + ld_smem_B_r * LDB + wn + ld_smem_B_c);
+                LDMATRIX_X2_T(rb[st_reg_B_c][0], rb[st_reg_B_c][1], ld_smem_B);
             }
+
 #pragma unroll
-            for (int j = 0; j < 4; ++j) {
-                uint32_t addr = __cvta_generic_to_shared(bp + (lane % 16) * LDB + wn + j * 8);
-                LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
-            }
+            for (int ld_reg_A_r = 0; ld_reg_A_r < 4; ++ld_reg_A_r) {
 #pragma unroll
-            for (int i = 0; i < 4; ++i) {
-#pragma unroll
-                for (int j = 0; j < 4; ++j) {
-                    HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
+                for (int ld_reg_B_c = 0; ld_reg_B_c < 4; ++ld_reg_B_c) {
+                    const int st_reg_C_r = ld_reg_A_r;
+                    const int st_reg_C_c = ld_reg_B_c;
+                    HMMA16816(acc[st_reg_C_r][st_reg_C_c][0], acc[st_reg_C_r][st_reg_C_c][1],
+                              ra[ld_reg_A_r][0], ra[ld_reg_A_r][1], ra[ld_reg_A_r][2], ra[ld_reg_A_r][3],
+                              rb[ld_reg_B_c][0], rb[ld_reg_B_c][1],
+                              acc[st_reg_C_r][st_reg_C_c][0], acc[st_reg_C_r][st_reg_C_c][1]);
                 }
             }
         }
@@ -87,13 +109,18 @@ __global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const ha
         compute_tile(0);
         __syncthreads();
     }
+    // 每线程 4x4 个 C 片段. 每片两对 FP16, 两行相隔 8.
+    constexpr int elems_C = 4 * 4 * 4;
 #pragma unroll
-    for (int i = 0; i < 4; ++i) {
+    for (int ld_reg_C_r = 0; ld_reg_C_r < 4; ++ld_reg_C_r) {
 #pragma unroll
-        for (int j = 0; j < 4; ++j) {
-            int offset = (row + m + 16 * i) * N + col + wn + j * 8 + lane % 4 * 2;
-            *reinterpret_cast<uint32_t *>(C + offset) = acc[i][j][0];
-            *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[i][j][1];
+        for (int ld_reg_C_c = 0; ld_reg_C_c < elems_C / (4 * 4); ++ld_reg_C_c) {
+            const int m = wm + lane / 4;
+            const int st_gmem_C_r = row + m + 16 * ld_reg_C_r;
+            const int st_gmem_C_c = lane % 4 * 2;  // 当前 8 列片段内的列偏移
+            const int st_gmem_C = st_gmem_C_r * N + col + wn + ld_reg_C_c * 8 + st_gmem_C_c;
+            *reinterpret_cast<uint32_t *>(C + st_gmem_C) = acc[ld_reg_C_r][ld_reg_C_c][0];
+            *reinterpret_cast<uint32_t *>(C + st_gmem_C + 8 * N) = acc[ld_reg_C_r][ld_reg_C_c][1];
         }
     }
 }

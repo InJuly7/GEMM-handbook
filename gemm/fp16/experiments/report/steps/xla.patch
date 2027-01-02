@@ -6,9 +6,9 @@
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a matrix_b_async_a.cu -lcublas -o bench && ./bench
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a xla.cu -lcublas -o bench && ./bench
-@@ -44 +44 @@
--        const int physical = ak;
-+        const int physical = ak ^ ((ar & 4) << 1);
-@@ -67 +67 @@
--                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + c);
-+                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + (c ^ ((r & 4) << 1)));
+@@ -47 +47 @@
+-            const int st_smem_A_c = tid % (16 / elems) * elems;
++            const int st_smem_A_c = tid % (16 / elems) * elems ^ ((st_smem_A_r & 4) << 1);
+@@ -75 +75 @@
+-                const int ld_smem_A_c = (lane / 16) * 8;
++                const int ld_smem_A_c = (lane / 16) * 8 ^ ((ld_smem_A_r & 4) << 1);

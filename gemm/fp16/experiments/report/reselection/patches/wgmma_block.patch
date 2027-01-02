@@ -41,103 +41,148 @@
 -// warp = threadIdx.x / 32, lane = threadIdx.x % 32. 2x4 个 warp 沿 MxN 各算 64x32.
 -// 每 warp 用 m16n8k16 MMA, 每线程累加 64 个 FP16 值.
 +// threadIdx.x / 128 选 warpgroup. 两组沿 M 各算 64x128, 每 warp 写 16x128, 每线程累加 64 个 FP16 值.
-@@ -29,2 +39,2 @@
+@@ -29,3 +39,3 @@
 -// gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 -__global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
+-    const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
 +// gemm_fp16_wgmma_block<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +__global__ void __launch_bounds__(256) gemm_fp16_wgmma_block(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
-@@ -33,2 +43,2 @@
++    const int tid = threadIdx.x, warp = tid / 32;
+@@ -33 +43,2 @@
 -    const int wm = (warp % 2) * 64, wn = (warp / 2) * 32;
--    const int m = wm + lane / 4;
 +    // Two warpgroups split M into 64-row halves. A warp stores 16 full rows.
 +    const int group = warp / 4;
-@@ -40 +50,4 @@
+@@ -39 +50,4 @@
 -    constexpr int LDB = 136;
 +    // B is stored in 8x8 blocks, without a swizzle.
 +    auto offset_b = [](int k, int n) {
 +        return (k / 8) * 1024 + (n / 8) * 64 + (k % 8) * 8;
 +    };
-@@ -48 +61 @@
--            half *bd = sb + (p * STAGES * 16 + stage * 16 + bk) * LDB + bn;
-+            half *bd = sb + (p * STAGES + stage) * 2048 + offset_b(bk, bn);
-@@ -56,30 +69 @@
--    uint32_t acc[4][4][2] = {};
--    uint32_t ra[4][4], rb[4][2];
+@@ -41,2 +55 @@
+-        // 全局列偏移相对 K16 面板起点 (A) 或 CTA 起点 (B).
+-        // K32 分为两个 K16 面板. 每个面板, 每个线程为每个参与搬运的矩阵复制 8 个 FP16.
++        // K32 分两片. 每个线程在两片内使用同一组相对坐标, A/B 各搬 8 个 FP16/片.
+@@ -47 +60 @@
+-            const int st_smem_A_c = tid % (16 / elems) * elems ^ ((st_smem_A_r & 4) << 1);
++            const int ld_gmem_A_c = tid % (16 / elems) * elems;
+@@ -49,0 +63 @@
++            const int st_smem_A_c = ld_gmem_A_c ^ ((st_smem_A_r & 4) << 1);
+@@ -51,5 +65,2 @@
+-            half *st_smem_B = sb + (p * STAGES * 16 + stage * 16 + st_smem_B_r) * LDB + st_smem_B_c;
+-            const int ld_gmem_A_r = row + tid / (16 / elems);
+-            const int ld_gmem_A_c = tid % (16 / elems) * elems;
+-            const int ld_gmem_B_r = k + p * 16 + tid / (128 / elems);
+-            const int ld_gmem_B_c = tid % (128 / elems) * elems;
++            half *st_smem_B = sb + (p * STAGES + stage) * 2048 + offset_b(st_smem_B_r, st_smem_B_c);
++            const int ld_gmem_A_r = row + st_smem_A_r;
+@@ -56,0 +68,2 @@
++            const int ld_gmem_B_r = k + p * 16 + st_smem_B_r;
++            const int ld_gmem_B_c = st_smem_B_c;
+@@ -63,41 +76,2 @@
+-    // A 的首片跨 stage 预取, B 只在当前面板内使用.
+-    uint32_t ra[4][4];
 -    auto read_a = [&](int stage, int p) {
+-        // 每 lane 读 32 个 A 元素, 每片 8 个 FP16.
+-        constexpr int elems_A = 4 * 8;
 -        const half *ap = sa + (p * STAGES + stage) * 2048;
--
 -#pragma unroll
--        for (int i = 0; i < 4; ++i) {
--            int r = wm + i * 16 + lane % 16, c = (lane / 16) * 8;
--            uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + (c ^ ((r & 4) << 1)));
--            LDMATRIX_X4(ra[i][0], ra[i][1], ra[i][2], ra[i][3], addr);
+-        for (int st_reg_A_r = 0; st_reg_A_r < elems_A / 8; ++st_reg_A_r) {
+-            const int ld_smem_A_r = wm + st_reg_A_r * 16 + lane % 16;
+-            const int ld_smem_A_c = (lane / 16) * 8 ^ ((ld_smem_A_r & 4) << 1);
+-            const uint32_t ld_smem_A = __cvta_generic_to_shared(ap + ld_smem_A_r * 16 + ld_smem_A_c);
+-            LDMATRIX_X4(ra[st_reg_A_r][0], ra[st_reg_A_r][1], ra[st_reg_A_r][2], ra[st_reg_A_r][3], ld_smem_A);
 -        }
 -    };
--    auto read_b = [&](int stage, int p) {
+-    auto read_b = [&](int stage, int p, auto &rb) {
+-        // x2.trans 由前 16 个 lane 提供行地址, 全部 lane 每次各收 4 个 FP16.
+-        constexpr int elems_B = 4 * 4;
 -        const half *bp = sb + (p * STAGES + stage) * 16 * LDB;
--
 -#pragma unroll
--        for (int j = 0; j < 4; ++j) {
--            uint32_t addr = __cvta_generic_to_shared(bp + (lane % 16) * LDB + wn + j * 8);
--            LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
+-        for (int st_reg_B_c = 0; st_reg_B_c < elems_B / 4; ++st_reg_B_c) {
+-            const int ld_smem_B_r = lane % 16;
+-            const int ld_smem_B_c = st_reg_B_c * 8;  // warp 内列偏移
+-            const uint32_t ld_smem_B = __cvta_generic_to_shared(bp + ld_smem_B_r * LDB + wn + ld_smem_B_c);
+-            LDMATRIX_X2_T(rb[st_reg_B_c][0], rb[st_reg_B_c][1], ld_smem_B);
 -        }
 -    };
--    auto issue = [&]() {
+-    uint32_t acc[4][4][2] = {};
+-    auto issue = [&](const auto &rb) {
 -#pragma unroll
--        for (int i = 0; i < 4; ++i) {
+-        for (int ld_reg_A_r = 0; ld_reg_A_r < 4; ++ld_reg_A_r) {
 -#pragma unroll
--            for (int j = 0; j < 4; ++j) {
--                HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
+-            for (int ld_reg_B_c = 0; ld_reg_B_c < 4; ++ld_reg_B_c) {
+-                const int st_reg_C_r = ld_reg_A_r;
+-                const int st_reg_C_c = ld_reg_B_c;
+-                HMMA16816(acc[st_reg_C_r][st_reg_C_c][0], acc[st_reg_C_r][st_reg_C_c][1],
+-                          ra[ld_reg_A_r][0], ra[ld_reg_A_r][1], ra[ld_reg_A_r][2], ra[ld_reg_A_r][3],
+-                          rb[ld_reg_B_c][0], rb[ld_reg_B_c][1],
+-                          acc[st_reg_C_r][st_reg_C_c][0], acc[st_reg_C_r][st_reg_C_c][1]);
 -            }
 -        }
 -    };
-+    uint32_t acc[32] = {};
-@@ -87,0 +72,3 @@
-+        for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
++    constexpr int elems_C = 64;  // 每线程 32 个打包的 FP16 对
++    uint32_t acc[elems_C / 2] = {};
+@@ -105,0 +80,3 @@
++        for (int reg_C = 0; reg_C < elems_C / 2; ++reg_C) WGMMA_REG_FENCE(acc[reg_C]);
 +        WGMMA_FENCE();
 +#pragma unroll
-@@ -89,3 +76,7 @@
+@@ -107,4 +84,11 @@
 -            if (p) read_a(stage, p);
--            read_b(stage, p);
--            issue();
-+            int off = (p * STAGES + stage) * 2048;
-+            unsigned a = __cvta_generic_to_shared(sa + off + group * 64 * 16);
-+            unsigned b = __cvta_generic_to_shared(sb + off);
-+            // Descriptor strides are in 16-byte units. A keeps the original XOR.
-+            uint64_t da = (3ull << 62) | (16ull << 32) | (a >> 4);
-+            uint64_t db = (8ull << 32) | (128ull << 16) | (b >> 4);
-+            WGMMA_M64N128K16_F16F16F16(acc, da, db);
-@@ -92,0 +84,4 @@
+-            uint32_t rb[4][2];
+-            read_b(stage, p, rb);
+-            issue(rb);
++            // 128 个线程共享一组描述符, 硬件从共享内存读取整个 A/B 面板.
++            const int off = (p * STAGES + stage) * 2048;
++            const int ld_smem_A_r = group * 64;
++            constexpr int ld_smem_A_c = 0;
++            const unsigned ld_smem_A = __cvta_generic_to_shared(sa + off + ld_smem_A_r * 16 + ld_smem_A_c);
++            constexpr int ld_smem_B_r = 0, ld_smem_B_c = 0;
++            const unsigned ld_smem_B = __cvta_generic_to_shared(sb + off + offset_b(ld_smem_B_r, ld_smem_B_c));
++            // 描述符步长以 16 B 为单位, A 沿用 XOR 布局.
++            const uint64_t desc_A = (3ull << 62) | (16ull << 32) | (ld_smem_A >> 4);
++            const uint64_t desc_B = (8ull << 32) | (128ull << 16) | (ld_smem_B >> 4);
++            WGMMA_M64N128K16_F16F16F16(acc, desc_A, desc_B);
+@@ -111,0 +96,4 @@
 +        WGMMA_COMMIT_GROUP();
 +        WGMMA_WAIT_GROUP(0);
 +#pragma unroll
-+        for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
-@@ -100 +94,0 @@
++        for (int reg_C = 0; reg_C < elems_C / 2; ++reg_C) WGMMA_REG_FENCE(acc[reg_C]);
+@@ -119 +106,0 @@
 -    read_a(0, 0);
-@@ -106 +99,0 @@
+@@ -125 +111,0 @@
 -        read_a((i + 2) % STAGES, 0);
-@@ -111,3 +103,0 @@
+@@ -130,3 +115,0 @@
 -        if (i + 1 < STAGES - 1) {
 -            read_a((tiles - STAGES + 2 + i) % STAGES, 0);
 -        }
-@@ -116,7 +106,4 @@
--    for (int i = 0; i < 4; ++i) {
+@@ -134,2 +117 @@
+-    // 每线程 4x4 个 C 片段. 每片两对 FP16, 两行相隔 8.
+-    constexpr int elems_C = 4 * 4 * 4;
++    // 每个 8 列片段写两对 FP16, 行距为 8. 列偏移相对当前片段.
+@@ -137,10 +119,7 @@
+-    for (int ld_reg_C_r = 0; ld_reg_C_r < 4; ++ld_reg_C_r) {
 -#pragma unroll
--        for (int j = 0; j < 4; ++j) {
--            int offset = (row + m + 16 * i) * N + col + wn + j * 8 + lane % 4 * 2;
--            *reinterpret_cast<uint32_t *>(C + offset) = acc[i][j][0];
--            *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[i][j][1];
+-        for (int ld_reg_C_c = 0; ld_reg_C_c < elems_C / (4 * 4); ++ld_reg_C_c) {
+-            const int m = wm + lane / 4;
+-            const int st_gmem_C_r = row + m + 16 * ld_reg_C_r;
+-            const int st_gmem_C_c = lane % 4 * 2;  // 当前 8 列片段内的列偏移
+-            const int st_gmem_C = st_gmem_C_r * N + col + wn + ld_reg_C_c * 8 + st_gmem_C_c;
+-            *reinterpret_cast<uint32_t *>(C + st_gmem_C) = acc[ld_reg_C_r][ld_reg_C_c][0];
+-            *reinterpret_cast<uint32_t *>(C + st_gmem_C + 8 * N) = acc[ld_reg_C_r][ld_reg_C_c][1];
 -        }
-+    for (int j = 0; j < 16; ++j) {
-+        int offset = (row + warp * 16 + lane / 4) * N + col + j * 8 + lane % 4 * 2;
-+        *reinterpret_cast<uint32_t *>(C + offset) = acc[j * 2];
-+        *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[j * 2 + 1];
-@@ -128 +115 @@
++    for (int ld_reg_C_c = 0; ld_reg_C_c < elems_C / 4; ++ld_reg_C_c) {
++        const int lane = tid % 32;
++        const int st_gmem_C_r = row + warp * 16 + lane / 4;
++        const int st_gmem_C_c = lane % 4 * 2;
++        const int st_gmem_C = st_gmem_C_r * N + col + ld_reg_C_c * 8 + st_gmem_C_c;
++        *reinterpret_cast<uint32_t *>(C + st_gmem_C) = acc[ld_reg_C_c * 2];
++        *reinterpret_cast<uint32_t *>(C + st_gmem_C + 8 * N) = acc[ld_reg_C_c * 2 + 1];
+@@ -152 +131 @@
 -constexpr int BPad = 8;
 +constexpr int BPad = 0;
-@@ -134 +121 @@
+@@ -158 +137 @@
 -    if (Smem > 49152) configure_smem(gemm, Smem);
 +    if (Smem > 49152) configure_smem(gemm_fp16_wgmma_block, Smem);
-@@ -137 +124 @@
+@@ -161 +140 @@
 -        gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +        gemm_fp16_wgmma_block<<<grid, 256, Smem>>>(a, b, c, M, N, K);

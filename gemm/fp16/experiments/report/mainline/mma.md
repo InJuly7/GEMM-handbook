@@ -4,7 +4,7 @@
 
 ## 捕获范围
 
-- 测量 ID `p06_mma`, 采样 SHA-256 `0d0acd3d4178d5e9e5069b157ee944c46693e3203189f9195488beed091d1689`, 当前 .cu SHA-256 `3abcb7be2fcc6afdc4d23dad595db7d0cd39c24fbd5362bdb914eedb14e8a749`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
+- 测量 ID `p06_mma`, 采样 SHA-256 `0d0acd3d4178d5e9e5069b157ee944c46693e3203189f9195488beed091d1689`, 当前 .cu SHA-256 `8aee14b1cd6061a468aeecb1a1b466cb0cf78372d8ac3c25a601fde976ae7b81`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
 - H20-3e, sm_90a, CUDA 12.8.93, 驱动 580.105.08, NCU 2025.1.1. CUDA Event 预热 5 次, 每序 7 批, 每批 3 次. 输入种子 0x12345678 和 0x9abcdef0. 无 profiler 计时.
 - `p06_mma.ncu-rep` 只取均匀随机输入第 6 次匹配启动, kernel replay, cache-control all, clock-control base. KDA `gemm(const __half *, const __half *, __half *, int, int, int)`, 118/123 项有效, 原始 2134 项. 未解析项见 `codex-output/fp16/leet/kda/coverage.json`, 不按 0 处理.
 - 设备与计数来自 `codex-output/fp16/leet/kda/metrics_all_p06_mma.json`. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667, 稠密 FP16 输入与累加, 单位为 FLOP/SM/周期. 按 78 SM 和 1.98 GHz 估算. NCU 实测 SM 时钟 1.663 GHz. 显存峰值用位宽 / 8 乘双倍显存时钟.

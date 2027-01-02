@@ -51,15 +51,15 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 @@ 计时外预排 B @@
 + packed.hpp#L21  dst[n * K + k] = src[i];
 @@ 计时内取 B @@
-- next_a.cu#L50  const half *bs = B + (k + p * 16 + bk) * N + col + bn;
-- next_a.cu#L52  CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
+- next_a.cu#L57  const half *ld_gmem_B = B + ld_gmem_B_r * N + col + ld_gmem_B_c;
+- next_a.cu#L59  CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_B)), ld_gmem_B, 16);
 + mma_prepacked.cu#L102  const unsigned src = col * 1024 + k;
 + mma_prepacked.cu#L103  CP_ASYNC_CG(addr, reinterpret_cast<const int4 *>(B) + src);
 @@ B 片段 @@
-- next_a.cu#L74  LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
+- next_a.cu#L86  LDMATRIX_X2_T(rb[st_reg_B_c][0], rb[st_reg_B_c][1], ld_smem_B);
 + mma_prepacked.cu#L45  LDMATRIX_X2(b[j], stage + BM * 64 + (slab * BN + row) * 16);
 @@ 输出 @@
-- next_a.cu#L120  *reinterpret_cast<uint32_t *>(C + offset) = acc[i][j][0];
+- next_a.cu#L144  *reinterpret_cast<uint32_t *>(C + st_gmem_C) = acc[ld_reg_C_r][ld_reg_C_c][0];
 + mma_prepacked.cu#L157  half2 factor = weights[col * 4 + lane % 4];
 + mma_prepacked.cu#L176  *dest = val;
 ```

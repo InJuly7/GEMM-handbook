@@ -17,12 +17,12 @@
 @@ -42 +42 @@
 -    const int row = blockIdx.y * 128, col = blockIdx.x * 128;
 +    const int row = blockIdx.y * 128, col = (blockIdx.x + blockIdx.z * gridDim.x) * 128;
-@@ -114 +114 @@
+@@ -129 +129 @@
 -constexpr bool BlockSwizzle = false;
 +constexpr bool BlockSwizzle = true;
-@@ -121 +121 @@
+@@ -136 +136 @@
 -    if (Smem > 49152) configure_smem(gemm_fp16_wgmma_panel, Smem);
 +    if (Smem > 49152) configure_smem(gemm_fp16_wg_stripe, Smem);
-@@ -124 +124 @@
+@@ -139 +139 @@
 -        gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +        gemm_fp16_wg_stripe<<<grid, 256, Smem>>>(a, b, c, M, N, K);

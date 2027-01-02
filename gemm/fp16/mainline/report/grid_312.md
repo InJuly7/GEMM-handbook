@@ -50,8 +50,8 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 + grid_312.cu#L44  for (int tile = blockIdx.x; tile < (M / 128) * (N / 128); tile += gridDim.x) {
 + grid_312.cu#L45  const int row = tile / (N / 128) * 128, col = tile % (N / 128) * 128;
 @@ 启动配置 @@
-- wgmma_panel.cu#L123  dim3 grid(Stripe / BN, M / BM, N / Stripe);
-+ grid_312.cu#L127  dim3 grid(312);
+- wgmma_panel.cu#L138  dim3 grid(Stripe / BN, M / BM, N / Stripe);
++ grid_312.cu#L140  dim3 grid(312);
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |

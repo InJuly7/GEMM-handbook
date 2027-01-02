@@ -99,10 +99,14 @@ def line(track, name, parent):
         "h09_roles": "if (ctx.is_load_thread()) {",
     }
     if track == "leet":
-        marker = {"mma": "HMMA16816(acc", "ld-a": "LDMATRIX_X4(ra", "ld-b": "LDMATRIX_X2_T(rb",
+        marker = {"lane-n": "const int n = wn + 8 * j", "slots3": "constexpr int STAGES = 3;",
+                  "mma": "HMMA16816(acc", "ld-a": "LDMATRIX_X4(ra", "ld-b": "LDMATRIX_X2_T(rb",
                   "pad-b": "LDB = 136", "xor-a": "physical = ak ^", "async-a": "to_shared(ad)), as, 16);",
                   "async-b": "to_shared(bd)), bs, 16);", "lookahead": "for (int i = STAGES - 1; i < tiles;",
                   "next-a": "read_a(0, 0);", "next-b": "read_b(0, 0);", "wait1": "CP_ASYNC_WAIT_GROUP(1);"}
+        if any("st_gmem_C_r" in line for line in s):
+            marker.update({"xor-a": "^ ((st_smem_A_r", "async-a": "to_shared(st_smem_A)), ld_gmem_A",
+                           "async-b": "to_shared(st_smem_B)), ld_gmem_B"})
         point = PLAN[track][name]["point"].removeprefix("control-")
         if point in marker:
             anchors[name] = marker[point]

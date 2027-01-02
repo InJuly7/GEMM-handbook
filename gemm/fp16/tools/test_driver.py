@@ -5,6 +5,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import driver
+from leet_lineage import features
 from materialize import materialize
 from transition import check_build, HISTORY, SEEDS
 
@@ -88,6 +89,8 @@ class SharedDriver(TestCase):
                 self.assertEqual(driver.digest(src), row["source"])
                 self.assertIn('#include "../benchmark.hpp"', src.read_text())
                 self.assertIn("return benchmark(argc, argv,", src.read_text())
+                if src.stem in {"x", "xa", "xab", "xla", "block_b", "panel_b", "unroll_two"}:
+                    self.assertIn("xor-a", features(src.read_text()), src.stem)
             self.assertFalse((out / "packed.hpp").exists())
             name = driver.ROOT / "experiments/src/intermediate/mma_prepacked.cu"
             self.assertEqual(driver.digest(materialize(str(name), out)), driver.digest(name))

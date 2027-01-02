@@ -11,13 +11,13 @@
 -__global__ void __launch_bounds__(256, 4) gemm_fp16_stream_64(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
 +// gemm_fp16_vote_only<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);
 +__global__ void __launch_bounds__(256, 4) gemm_fp16_vote_only(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
-@@ -139 +138,0 @@
+@@ -154 +153,0 @@
 -            __syncthreads();
-@@ -141 +139,0 @@
+@@ -156 +154,0 @@
 -            __syncthreads();
-@@ -170 +168 @@
+@@ -196 +194 @@
 -    if (Smem > 49152) configure_smem(gemm_fp16_stream_64, Smem);
 +    if (Smem > 49152) configure_smem(gemm_fp16_vote_only, Smem);
-@@ -173 +171 @@
+@@ -199 +197 @@
 -        gemm_fp16_stream_64<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);
 +        gemm_fp16_vote_only<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);

@@ -6,7 +6,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = Path(__file__).with_name("driver_manifest.json")
-SIGNATURE = "5aaf1c32d1696c98ca7f9616984f4a9624d89773a2c48fe5f965c8e56aaa9f16"
+SIGNATURE = "63b1e9a52772e79a64aac5adf922ba23276013b348447bc909d5acccb7379f5e"
 
 
 def digest(path):

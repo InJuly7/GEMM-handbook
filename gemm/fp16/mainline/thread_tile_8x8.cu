@@ -15,35 +15,49 @@
 // dim3 grid(Stripe / BN, M / BM, N / Stripe);
 // gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 __global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
-    const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
+    const int tid = threadIdx.x;
+    const int lane = tid % 32, warp = tid / 32;
+    // 全局列坐标相对当前 CTA 的列或 K 面板起点.
     const int row = blockIdx.y * 128, col = blockIdx.x * 128;
+    // warp 起点和 lane 行号供累加与写回共用.
     const int wm = (warp % 2) * 64, wn = (warp / 2) * 32;
     const int m = wm + lane / 4;
     if (row >= M || col >= N) return;
-    half2 acc[8][4] = {};
+
+    // 每线程 8x8 个输出, 相邻两个 FP16 共用一个 half2.
+    constexpr int rows = 8, cols = 8, pair = 2;
+    half2 acc[rows][cols / pair] = {};
     for (int k = 0; k < K; k += 32) {
 #pragma unroll 4
         for (int t = 0; t < 32; ++t) {
-            half2 b[4];
+            half2 b[cols / pair];
 #pragma unroll
-            for (int j = 0; j < 4; ++j) {
-                const int n = wn + lane % 4 * 8 + 2 * j;
-                b[j] = *reinterpret_cast<const half2 *>(&B[(k + t) * N + col + n]);
+            for (int st_reg_B_c = 0; st_reg_B_c < cols / pair; ++st_reg_B_c) {
+                const int ld_gmem_B_r = k + t;
+                const int ld_gmem_B_c = wn + lane % 4 * cols + pair * st_reg_B_c;
+                b[st_reg_B_c] = *reinterpret_cast<const half2 *>(&B[ld_gmem_B_r * N + col + ld_gmem_B_c]);
             }
 #pragma unroll
-            for (int i = 0; i < 8; ++i) {
-                half2 a = __half2half2(A[(row + m + i * 8) * K + k + t]);
+            for (int st_reg_C_r = 0; st_reg_C_r < rows; ++st_reg_C_r) {
+                const int ld_gmem_A_r = row + m + st_reg_C_r * 8;
+                const int ld_gmem_A_c = t;
+                const half2 a = __half2half2(A[ld_gmem_A_r * K + k + ld_gmem_A_c]);
 #pragma unroll
-                for (int j = 0; j < 4; ++j) acc[i][j] = __hfma2(a, b[j], acc[i][j]);
+                for (int ld_reg_B_c = 0; ld_reg_B_c < cols / pair; ++ld_reg_B_c) {
+                    const int st_reg_C_c = ld_reg_B_c;
+                    acc[st_reg_C_r][st_reg_C_c] = __hfma2(a, b[ld_reg_B_c], acc[st_reg_C_r][st_reg_C_c]);
+                }
             }
         }
     }
+
 #pragma unroll
-    for (int i = 0; i < 8; ++i) {
+    for (int ld_reg_C_r = 0; ld_reg_C_r < rows; ++ld_reg_C_r) {
 #pragma unroll
-        for (int j = 0; j < 4; ++j) {
-            const int n = wn + lane % 4 * 8 + 2 * j;
-            *reinterpret_cast<half2 *>(C + (row + m + i * 8) * N + col + n) = acc[i][j];
+        for (int ld_reg_C_c = 0; ld_reg_C_c < cols / pair; ++ld_reg_C_c) {
+            const int st_gmem_C_c = wn + lane % 4 * cols + pair * ld_reg_C_c;
+            const int st_gmem_C_r = row + m + ld_reg_C_r * 8;
+            *reinterpret_cast<half2 *>(C + st_gmem_C_r * N + col + st_gmem_C_c) = acc[ld_reg_C_r][ld_reg_C_c];
         }
     }
 }

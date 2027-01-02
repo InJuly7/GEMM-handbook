@@ -41,24 +41,17 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../stage_a.cu#L25)相对基线 [thread_tile_8x8](../thread_tile_8x8.cu) 的差分节选.
+[本版关键代码](../stage_a.cu#L32)相对基线 [thread_tile_8x8](../thread_tile_8x8.cu) 的差分节选.
 
 ```diff
-+    extern __shared__ half smem[];
-+    half *sa = smem;
-+#pragma unroll
-+        for (int p = 0; p < 2; ++p) {
-+#pragma unroll
-+            for (int x = tid; x < 2048; x += 256) {
-+                sa[p * 2048 + x] = A[(row + x / 16) * K + k + p * 16 + x % 16];
-+            }
-+        }
++        half *sa = smem;
++            constexpr int elems = 128 * 16 / 256;
++            for (int x = tid; x < elems * 256; x += 256) {
++                sa[p * 2048 + (st_smem_A_r * 16 + st_smem_A_c)] = A[ld_gmem_A_r * K + k + p * 16 + ld_gmem_A_c];
 +        __syncthreads();
--                half2 a = __half2half2(A[(row + m + i * 8) * K + k + t]);
-+                half2 a = __half2half2(sa[(t / 16) * 2048 + (m + i * 8) * 16 + t % 16]);
+-                const half2 a = __half2half2(A[ld_gmem_A_r * K + k + ld_gmem_A_c]);
++                const half2 a = __half2half2(sa[(t / 16) * 2048 + ld_smem_A_r * 16 + ld_smem_A_c]);
 +        __syncthreads();
--constexpr int Stages = 0, BM = 128, BN = 128, TileK = 32;
-+constexpr int Stages = 1, BM = 128, BN = 128, TileK = 32;
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -81,7 +74,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 两个 M 向 warp 和同一 warp 中不同行的线程共享 B 的列范围. 当前 B 的复用依靠缓存, 每个读者都要发出请求.
 
-**策略** 在[本版计算循环](../stage_a.cu#L44)用现有同步点一起发布 B 的 32x128 分块, 让多个线程复用. 需要再占 8 KiB 共享内存, 并可能增加共享访问等待.
+**策略** 在[本版计算循环](../stage_a.cu#L56)用现有同步点一起发布 B 的 32x128 分块, 让多个线程复用. 需要再占 8 KiB 共享内存, 并可能增加共享访问等待.
 
 基线 `stage_a` / A `stage_b`
 

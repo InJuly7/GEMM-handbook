@@ -55,8 +55,8 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 + stream_64.cu#L38  constexpr int Tail = 2048 - Full, Step = (Tail * 256 + Grid - 1) / Grid;
 + stream_64.cu#L60  const int count = split ? min(256 - first, end - cursor) : 256;
 @@ 末到归约 @@
-+ stream_64.cu#L135  ARRIVE_LAST(old, counts + index);
-+ stream_64.cu#L147  if (parts == 3) value = __hadd2(value, *reinterpret_cast<half2 *>(dst + 16384 + i * 256));
++ stream_64.cu#L150  ARRIVE_LAST(old, counts + index);
++ stream_64.cu#L166  if (parts == 3) {
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -80,7 +80,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 尾波有两次包围投票的同步, 仅减少尾段开销可能不足以改变整核耗时.
 
-**策略** 对照[本版代码](../stream_64.cu#L140), 去掉投票前后两个冗余屏障, 保留部分和写后同步及 CTA 投票.
+**策略** 对照[本版代码](../stream_64.cu#L155), 去掉投票前后两个冗余屏障, 保留部分和写后同步及 CTA 投票.
 
 基线 `stream_64`, 优化版 `vote_only`. NCU 独立采集.
 

@@ -4,7 +4,7 @@
 
 ## 捕获范围
 
-- 测量 ID `p08_pad_b`, 采样 SHA-256 `daac10da018cd08fe85c067e4b5d928e786ce2d2953220e5bad2599916988e94`, 当前 .cu SHA-256 `6b789ef589ae4920d12baa645963a55a4ba645d54e64ea03980299e3f24649cb`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
+- 测量 ID `p08_pad_b`, 采样 SHA-256 `daac10da018cd08fe85c067e4b5d928e786ce2d2953220e5bad2599916988e94`, 当前 .cu SHA-256 `7bee8c7877347ec12dbb8b7d06cff8a69ccfe0e6fbb51d7ef9f7e4b03b25af13`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
 - H20-3e, sm_90a, CUDA 12.8.93, 驱动 580.105.08, NCU 2025.1.1. CUDA Event 预热 5 次, 每序 7 批, 每批 3 次. 输入种子 0x12345678 和 0x9abcdef0. 无 profiler 计时.
 - `p08_pad_b.ncu-rep` 只取均匀随机输入第 6 次匹配启动, kernel replay, cache-control all, clock-control base. KDA `gemm(const __half *, const __half *, __half *, int, int, int)`, 118/123 项有效, 原始 2134 项. 未解析项见 `codex-output/fp16/leet/kda/coverage.json`, 不按 0 处理.
 - 设备与计数来自 `codex-output/fp16/leet/kda/metrics_all_p08_pad_b.json`. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667, 稠密 FP16 输入与累加, 单位为 FLOP/SM/周期. 按 78 SM 和 1.98 GHz 估算. NCU 实测 SM 时钟 1.664 GHz. 显存峰值用位宽 / 8 乘双倍显存时钟.

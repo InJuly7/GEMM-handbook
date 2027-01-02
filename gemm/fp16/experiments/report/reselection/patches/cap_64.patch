@@ -11,9 +11,9 @@
 -__global__ void __launch_bounds__(256) gemm_fp16_grid_312(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
 +// gemm_fp16_cap_64<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +__global__ void __launch_bounds__(256, 4) gemm_fp16_cap_64(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
-@@ -125 +125 @@
+@@ -138 +138 @@
 -    if (Smem > 49152) configure_smem(gemm_fp16_grid_312, Smem);
 +    if (Smem > 49152) configure_smem(gemm_fp16_cap_64, Smem);
-@@ -128 +128 @@
+@@ -141 +141 @@
 -        gemm_fp16_grid_312<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +        gemm_fp16_cap_64<<<grid, 256, Smem>>>(a, b, c, M, N, K);

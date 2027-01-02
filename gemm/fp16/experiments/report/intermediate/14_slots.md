@@ -44,16 +44,16 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 [本版关键代码](../../src/intermediate/14_slots.cu#L85)相对基线 [dual_async](../../../mainline/dual_async.cu) 的差分节选.
 
 ```diff
-@@ -36 +36 @@
+@@ -35 +36 @@
 -    constexpr int STAGES = 1;
 +    constexpr int STAGES = 2;
-@@ -85 +85 @@
+@@ -107 +85 @@
 -        load_tile(k, 0);
 +        load_tile(k, (k / 32) % 2);
-@@ -87 +87 @@
+@@ -109 +87 @@
 -        compute_tile(0);
 +        compute_tile((k / 32) % 2);
-@@ -101 +101 @@
+@@ -128 +101 @@
 -constexpr int Stages = 1, BM = 128, BN = 128, TileK = 32;
 +constexpr int Stages = 2, BM = 128, BN = 128, TileK = 32;
 ```
