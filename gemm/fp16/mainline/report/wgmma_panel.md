@@ -2,7 +2,7 @@
 
 **4180.2 us / 耗时为基线的 69.56% / 加速 1.438x** 保持行主序输入. 用共享描述符取代显式片段加载.
 
-[场景路线](README.md) / [上一版](next_a.md) / [下一版](grid_312.md) / [本版源码](../wgmma_panel.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](README.md) / [上一版](next_a.md) / [下一版](grid_312.md) / [本版源码](../wgmma_panel.cu)
 
 **配对** combo 节时 +30.44385%, 换输入重编译后 fresh 节时 +30.50488%. 两轮主测与保护组均通过. 上一版时间取本次配对批, 可能与其自身页面不同.
 
@@ -36,7 +36,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | 有效计算吞吐 (TFLOP/s) | 91.48 | 131.51 | 158.15 | 83.16% |
 | DRAM 读写带宽 (GB/s) | 560.49 | 260.64 | 4814.30 | 5.41% |
 
-吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/wgmma_panel.md)估算, HGMMA FP16 每 SM 每周期 1024 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
+吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按设备属性与路径计数估算, HGMMA FP16 每 SM 每周期 1024 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 3476.2 us, 访存 55.8 us, 下界 3476.2 us. 实际 DRAM 读写为最低量的 4.42 倍, 带宽仅占峰值 5.41%. 理想下界由计算决定, 实际还要检查取数和发射效率.
 
@@ -180,20 +180,16 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 单项结果
 
-| 方向 | 源码或补丁 | 批次 | 基线 us | 候选 us | G | 加速比 | 复测 G | 结论 |
+| 方向 | 候选 | 批次 | 基线 us | 候选 us | G | 加速比 | 复测 G | 结论 |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| A | [grid_78](../../experiments/report/reselection/patches/grid_78.patch) | schedule | 4178.0 | 5157.2 | -23.406% | 0.8103x | - | 有回退 |
-| B | [grid_156](../../experiments/report/reselection/patches/grid_156.patch) | schedule | 4178.0 | 4079.9 | +2.341% | 1.0240x | +2.81927% | 两轮过线 |
-| C | [grid_234](../../experiments/report/reselection/patches/grid_234.patch) | schedule | 4178.0 | 4020.3 | +3.781% | 1.0393x | +4.12010% | 两轮过线 |
+| A | `grid_78` | schedule | 4178.0 | 5157.2 | -23.406% | 0.8103x | - | 有回退 |
+| B | `grid_156` | schedule | 4178.0 | 4079.9 | +2.341% | 1.0240x | +2.81927% | 两轮过线 |
+| C | `grid_234` | schedule | 4178.0 | 4020.3 | +3.781% | 1.0393x | +4.12010% | 两轮过线 |
 | D | [grid_312](../grid_312.cu) | schedule | 4178.0 | 4009.8 | +4.025% | 1.0419x | +4.31892% | 进入主线 |
-| E | [wg_unroll](../../experiments/report/reselection/patches/wg_unroll.patch) | schedule | 4178.0 | 4178.0 | +0.001% | 1.0000x | - | 主测收益不足 |
-| F | [wg_stripe](../../experiments/report/reselection/patches/wg_stripe.patch) | schedule | 4178.0 | 4180.1 | -0.060% | 0.9994x | - | 主测收益不足 |
+| E | `wg_unroll` | schedule | 4178.0 | 4178.0 | +0.001% | 1.0000x | - | 主测收益不足 |
+| F | `wg_stripe` | schedule | 4178.0 | 4180.1 | -0.060% | 0.9994x | - | 主测收益不足 |
 
 **选择** 仅改常驻调度, D 两轮均领先, 进入 [grid_312](grid_312.md). C 和 D 只是同一调度参数的不同取值, 不把两者间的小差额单列为一步.
-
-[实测明细、反向消融和预排分支](../../experiments/report/reselection/README.md)
-
-[计时证据与代码指纹](../../experiments/report/mainline/wgmma_panel.md)
 
 ## 3. NCU 详细指标
 

@@ -1,7 +1,5 @@
 # FP16 GEMM / 4096x8192x8192 / 主线
 
-[next_a 重选与旧分支去向](../../experiments/report/reselection/README.md).
-
 H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只计 GEMM 和内部归约, 不计权重预排. 唯一的起点为 thread_tile_4x8. 每一步均须通过初测及新输入复测, 全线直接读取行主序 B.
 
 每行只与上一版配对. G 为正逆序各自节时率的均值, 加速比为 1 / (1 - G). 耗时取该版本采集时两序 14 批合并中位数, 跨批展示值不能直接相除. 复测使用重编译和新输入.
@@ -25,4 +23,4 @@ H20-3e, FP16 输入, 累加与输出. 主测均匀随机, 小整数保护. 只�
 | [grid_312](grid_312.md) / [代码](../grid_312.cu) | [wgmma_panel](wgmma_panel.md) | 312 个常驻 CTA | 4009.8 | 95.98% | 1.042x | +4.02483% | +4.31892% | 1 |
 | [stream_64](stream_64.md) / [代码](../stream_64.cu) | [grid_312](grid_312.md) | 尾波切分与寄存器预算 | 3890.2 | 97.37% | 1.027x | +2.63452% | +2.27553% | 2 |
 
-[变量核验和补测](../../experiments/report/steps/README.md) / [初筛复测](../../experiments/report/mainline/validation.md) / [原始顺序](../../experiments/report/intermediate/README.md) / [逐版证据](../../experiments/report/mainline/README.md) / [复现](../../README.md#复测) / [指标定义](metrics.md)
+[复现](../../README.md#复测) / [指标定义](metrics.md)

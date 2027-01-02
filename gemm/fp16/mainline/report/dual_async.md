@@ -2,9 +2,9 @@
 
 **6347.3 us / 耗时为基线的 96.51% / 加速 1.036x** B 用转置矩阵加载, A 用 XOR 寻址. 双路异步搬运省掉寄存器中转, 仍需等待本组完成.
 
-[场景路线](README.md) / [上一版](matrix_b_async_a.md) / [下一版](next_a.md) / [本版源码](../dual_async.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](README.md) / [上一版](matrix_b_async_a.md) / [下一版](next_a.md) / [本版源码](../dual_async.cu)
 
-**分步实测** 以 `matrix_b_async_a` 为基线, 节时 +3.48991%. [重编译和新输入复测](../../experiments/report/mainline/dual_async.md)节时 +3.53650%, 通过. 耗时与 NCU 列取各版归档. 加速比仅用本步同批计时, 不能用展示耗时反推.
+**分步实测** 以 `matrix_b_async_a` 为基线, 节时 +3.48991%. 重编译和新输入复测节时 +3.53650%, 通过. 耗时与 NCU 列取各版归档. 加速比仅用本步同批计时, 不能用展示耗时反推.
 
 ## 1. 当前 Kernel 性能
 
@@ -35,7 +35,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | 有效计算吞吐 (TFLOP/s) | 84.29 | 86.61 | 105.43 | 82.15% |
 | DRAM 读写带宽 (GB/s) | 505.18 | 534.67 | 4814.30 | 11.11% |
 
-吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/dual_async.md)估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
+吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按设备属性与路径计数估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 5214.4 us, 访存 55.8 us, 下界 5214.4 us. 实际 DRAM 读写为最低量的 13.66 倍, 带宽仅占峰值 11.11%. 理想下界由计算决定, 实际还要检查取数和发射效率.
 
@@ -128,9 +128,9 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | 方向 | 技术 | 耗时 (us) | 相对本版加速比 | 历史节时 | 去向或判定 |
 |---|---|---:|---:|---:|---|
 | 基线 | dual_async | 6347.3 | 1.000x | - | 本版 |
-| A | [14_slots](../../experiments/src/intermediate/14_slots.cu) | 6549.6 | 0.970x | -3.136% | 复测未过线 |
-| B | [q04_stripe](../../experiments/src/controls/q04_stripe.cu) | 6335.0 | 1.002x | +0.179% | 主测收益不足 |
-| C | [q05_no_ld_b](../../experiments/src/controls/q05_no_ld_b.cu) | 6972.9 | 0.911x | -9.816% | 有回退 |
+| A | `14_slots` | 6549.6 | 0.970x | -3.136% | 复测未过线 |
+| B | `q04_stripe` | 6335.0 | 1.002x | +0.179% | 主测收益不足 |
+| C | `q05_no_ld_b` | 6972.9 | 0.911x | -9.816% | 有回退 |
 
 **选择** A 只付出了容量代价, B 虽减少显存读取却未达门槛, C 的反向消融回退. 单项都未过线, 继续核对组合.
 
@@ -215,14 +215,14 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 | 组合 | 技术 | 耗时 (us) | 相对本版加速比 | 历史节时 | 去向或判定 |
 |---|---|---:|---:|---:|---|
-| A+D | [15_pingpong](../../experiments/src/intermediate/15_pingpong.cu) | 6520.1 | 0.974x | -2.693% | 复测未过线 |
-| A+E | [q06_no_overlap](../../experiments/src/controls/q06_no_overlap.cu) | 6550.4 | 0.969x | -3.167% | 有回退 |
+| A+D | `15_pingpong` | 6520.1 | 0.974x | -2.693% | 复测未过线 |
+| A+E | `q06_no_overlap` | 6550.4 | 0.969x | -3.167% | 有回退 |
 | A+D+E | [next_a](../next_a.cu) | 6013.9 | 1.056x | +5.291% | 复测通过 |
-| A+D+F | [q12_only_b](../../experiments/src/controls/q12_only_b.cu) | 6242.8 | 1.017x | +1.674% | 待独立复测 |
+| A+D+F | `q12_only_b` | 6242.8 | 1.017x | +1.674% | 待独立复测 |
 
 **选择** `next_a` 在所列组合中历史节时最多, 复测通过.
 
-**保留路线** 下一步为 [next_a](next_a.md), 以本版为基线节时 +5.291%, 加速 1.056x. 新输入[独立复测](../../experiments/report/mainline/validation.md)节时 +5.28996%, 通过.
+**保留路线** 下一步为 [next_a](next_a.md), 以本版为基线节时 +5.291%, 加速 1.056x. 新输入独立复测节时 +5.28996%, 通过.
 
 ## 4. NCU 详细指标
 
@@ -356,5 +356,3 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `smsp__pcsamp_warps_issue_stalled_tex_throttle`(PC 样本数, 纹理队列限流) | 0 warp |
 
 </details>
-
-[本场景实验记录与复现依据](../../experiments/report/mainline/dual_async.md)

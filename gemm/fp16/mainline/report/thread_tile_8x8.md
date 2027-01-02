@@ -2,9 +2,9 @@
 
 **61040.4 us / 耗时为基线的 95.19% / 加速 1.051x** 一次读取的 B 供 8 行复用, 换来更大的寄存器开销.
 
-[场景路线](README.md) / [上一版](thread_tile_4x8.md) / [下一版](stage_a.md) / [本版源码](../thread_tile_8x8.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](README.md) / [上一版](thread_tile_4x8.md) / [下一版](stage_a.md) / [本版源码](../thread_tile_8x8.cu)
 
-**计时核对** 上方为历史配对. 以 `thread_tile_4x8` 为基线, 新输入[独立复测](../../experiments/report/mainline/validation.md)节时 +4.82574%, 通过.
+**计时核对** 上方为历史配对. 以 `thread_tile_4x8` 为基线, 新输入独立复测节时 +4.82574%, 通过.
 
 ## 1. 当前 Kernel 性能
 
@@ -35,7 +35,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | 有效计算吞吐 (TFLOP/s) | 8.57 | 9.01 | 79.07 | 11.39% |
 | DRAM 读写带宽 (GB/s) | 100.04 | 55.84 | 4814.30 | 1.16% |
 
-吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/thread_tile_8x8.md)估算, HFMA2 每 SM 每周期 512 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
+吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按设备属性与路径计数估算, HFMA2 每 SM 每周期 512 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 6952.5 us, 访存 55.8 us, 下界 6952.5 us. 实际 DRAM 读写为最低量的 13.74 倍, 带宽仅占峰值 1.16%. 理想下界由计算决定, 实际还要检查取数和发射效率.
 
@@ -227,5 +227,3 @@ M 方向的 CTA 高度从 64 扩至 128, 同一 B 元素复用次数翻倍. 虽�
 | `smsp__pcsamp_warps_issue_stalled_tex_throttle`(PC 样本数, 纹理队列限流) | 0 warp |
 
 </details>
-
-[本场景实验记录与复现依据](../../experiments/report/mainline/thread_tile_8x8.md)

@@ -2,9 +2,9 @@
 
 **6013.9 us / 耗时为基线的 94.71% / 加速 1.056x** 双槽让下一块搬运与当前块计算重叠, 换槽后先取 A 首片. 共享内存翻倍, 驻留率降低.
 
-[场景路线](README.md) / [上一版](dual_async.md) / [下一版](wgmma_panel.md) / [本版源码](../next_a.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](README.md) / [上一版](dual_async.md) / [下一版](wgmma_panel.md) / [本版源码](../next_a.cu)
 
-**整步比较** 与保留基线 `dual_async` 同批重配, 节时 +5.291%. 新输入[独立复测](../../experiments/report/mainline/validation.md)节时 +5.28996%, 通过. 源码头仍指向[原始直接基线 15_pingpong](../../experiments/report/intermediate/15_pingpong.md). 各项改动共同计时, 不能把整步收益归给最后一项.
+**整步比较** 与保留基线 `dual_async` 同批重配, 节时 +5.291%. 新输入独立复测节时 +5.28996%, 通过. 源码头仍指向原始直接基线 15_pingpong. 各项改动共同计时, 不能把整步收益归给最后一项.
 
 ## 1. 当前 Kernel 性能
 
@@ -35,7 +35,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | 有效计算吞吐 (TFLOP/s) | 86.61 | 91.41 | 105.43 | 86.70% |
 | DRAM 读写带宽 (GB/s) | 534.67 | 564.75 | 4814.30 | 11.73% |
 
-吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/next_a.md)估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
+吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按设备属性与路径计数估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 5214.4 us, 访存 55.8 us, 下界 5214.4 us. 实际 DRAM 读写为最低量的 13.68 倍, 带宽仅占峰值 11.73%. 理想下界由计算决定, 实际还要检查取数和发射效率.
 
@@ -75,7 +75,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 三项合计节时 +5.291%. 只启用双槽或再加重叠都慢于 dual_async. 关闭重叠的 q06 与改为先取 B 的 q12 见 [dual_async 的组合实测](dual_async.md).
 
-**计时批次** 耗时列用各版归档的两序合并中位数. 本步 G 使用 finalL (extra) 中的 dual_async 和 next_a, dual_async 的耗时列来自 cleanL. 历史对照保留在实验记录中. 下方重选另用 single 和 combo 同卡配对. G 和加速比只用同批配对, 不从耗时列反推.
+**计时批次** 耗时列用各版归档的两序合并中位数. 本步 G 使用 finalL (extra) 中的 dual_async 和 next_a, dual_async 的耗时列来自 cleanL. 下方重选另用 single 和 combo 同卡配对. G 和加速比只用同批配对, 不从耗时列反推.
 
 ## 2. 贪心优化
 
@@ -223,16 +223,16 @@ A-E 复测既有对照, F-H 分别检查 B 共享布局和循环展开. 页首�
 
 ### 单项结果
 
-| 方向 | 源码或补丁 | 批次 | 基线 us | 候选 us | G | 加速比 | 复测 G | 结论 |
+| 方向 | 候选 | 批次 | 基线 us | 候选 us | G | 加速比 | 复测 G | 结论 |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| A | [q06_no_overlap](../../experiments/src/controls/q06_no_overlap.cu) | single | 6015.5 | 6550.0 | -8.870% | 0.9185x | - | 有回退 |
-| B | [q07_slots3](../../experiments/src/controls/q07_slots3.cu) | single | 6015.5 | 6369.8 | -5.892% | 0.9444x | - | 有回退 |
-| C | [q09_next_b](../../experiments/src/controls/q09_next_b.cu) | single | 6015.5 | 6027.8 | -0.112% | 0.9989x | -0.06504% | 未通过两轮 |
-| D | [q10_stripe](../../experiments/src/controls/q10_stripe.cu) | single | 6015.5 | 6010.1 | +0.064% | 1.0006x | - | 主测收益不足 |
-| E | [q11_scalar_b](../../experiments/src/controls/q11_scalar_b.cu) | single | 6015.5 | 6530.8 | -8.575% | 0.9210x | - | 有回退 |
-| F | [panel_b](../../experiments/report/reselection/patches/panel_b.patch) | single | 6015.5 | 6144.1 | -2.147% | 0.9790x | - | 有回退 |
-| G | [unroll_two](../../experiments/report/reselection/patches/unroll_two.patch) | single | 6015.5 | 6167.7 | -2.539% | 0.9752x | - | 有回退 |
-| H | [block_b](../../experiments/report/reselection/patches/block_b.patch) | single | 6015.5 | 6164.5 | -2.486% | 0.9757x | - | 有回退 |
+| A | `q06_no_overlap` | single | 6015.5 | 6550.0 | -8.870% | 0.9185x | - | 有回退 |
+| B | `q07_slots3` | single | 6015.5 | 6369.8 | -5.892% | 0.9444x | - | 有回退 |
+| C | `q09_next_b` | single | 6015.5 | 6027.8 | -0.112% | 0.9989x | -0.06504% | 未通过两轮 |
+| D | `q10_stripe` | single | 6015.5 | 6010.1 | +0.064% | 1.0006x | - | 主测收益不足 |
+| E | `q11_scalar_b` | single | 6015.5 | 6530.8 | -8.575% | 0.9210x | - | 有回退 |
+| F | `panel_b` | single | 6015.5 | 6144.1 | -2.147% | 0.9790x | - | 有回退 |
+| G | `unroll_two` | single | 6015.5 | 6167.7 | -2.539% | 0.9752x | - | 有回退 |
+| H | `block_b` | single | 6015.5 | 6164.5 | -2.486% | 0.9757x | - | 有回退 |
 
 **选择** 八项均未过线. D 提高缓存命中率, 整核节时只有 0.064%. C 首轮换序不稳定, 换输入后两序均回退, 不入选.
 
@@ -297,17 +297,15 @@ I 表示允许一组拷贝在途, 双槽下不能在消费前保证就绪. J 表
 
 ### 组合结果
 
-| 方向 | 源码或补丁 | 批次 | 基线 us | 候选 us | G | 加速比 | 复测 G | 结论 |
+| 方向 | 候选 | 批次 | 基线 us | 候选 us | G | 加速比 | 复测 G | 结论 |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| B+I | [q08_wait1](../../experiments/src/controls/q08_wait1.cu) | single | 6015.5 | 6333.6 | -5.298% | 0.9497x | - | 有回退 |
+| B+I | `q08_wait1` | single | 6015.5 | 6333.6 | -5.298% | 0.9497x | - | 有回退 |
 | F+J | [wgmma_panel](../wgmma_panel.cu) | combo | 6009.7 | 4180.2 | +30.444% | 1.4377x | +30.50488% | 进入主线 |
-| H+J | [wgmma_block](../../experiments/report/reselection/patches/wgmma_block.patch) | combo | 6009.7 | 4539.2 | +24.487% | 1.3243x | +24.65110% | 两轮过线 |
+| H+J | `wgmma_block` | combo | 6009.7 | 4539.2 | +24.487% | 1.3243x | +24.65110% | 两轮过线 |
 
 **选择** F+J 在合规组合中两轮领先, 进入 [wgmma_panel](wgmma_panel.md). 撤掉 J 后, combo 同批的 F 和 H 分别回退约 2.16% 和 2.51%. 仅保留 J 无合法原布局, 不虚构计时.
 
-**旧分支** [mma_prepacked](../../experiments/report/intermediate/mma_prepacked.md) 回退, 已归档. consumer_unroll 对本版复测仅节时 0.986%. wgmma_wide 同场略快, 但需要 B 预排并同时改变 CTA、warp 分块、流水和指令, 超出三项. 不继承旧分支加速比.
-
-[实测明细、反向消融和预排分支](../../experiments/report/reselection/README.md)
+**旧分支** `mma_prepacked` 回退, 已归档. consumer_unroll 对本版复测仅节时 0.986%. wgmma_wide 同场略快, 但需要 B 预排并同时改变 CTA、warp 分块、流水和指令, 超出三项. 不继承旧分支加速比.
 
 ## 4. NCU 详细指标
 
@@ -441,5 +439,3 @@ I 表示允许一组拷贝在途, 双槽下不能在消费前保证就绪. J 表
 | `smsp__pcsamp_warps_issue_stalled_tex_throttle`(PC 样本数, 纹理队列限流) | 0 warp |
 
 </details>
-
-[本场景实验记录与复现依据](../../experiments/report/mainline/next_a.md)
