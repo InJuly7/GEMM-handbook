@@ -29,7 +29,8 @@ common = ['instructions.hpp', 'launch.hpp', 'main.cu', 'cublas.cu']
 launch = (root/'launch.hpp').read_text()
 targets = re.findall(r'^#(?:if|elif) defined\(HGEMM_(\w+)\)\n#include "([^"]+)"', launch, re.M)
 assert sorted(targets) == sorted((n, str(p.relative_to(root))) for n, p in headers.items())
-assert (driver.ROOT / 'benchmark.hpp').read_text().count('int main(') == 1
+assert (root / 'main.cu').read_text().count('int main(') == 1
+assert 'int main(' not in (driver.ROOT / 'benchmark.hpp').read_text()
 assert 'cublasGemmEx(' in (root / 'cublas.cu').read_text()
 results = {}
 sass = {}

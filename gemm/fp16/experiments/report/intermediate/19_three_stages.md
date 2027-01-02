@@ -22,7 +22,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
-**[执行分工](../../src/intermediate/19_three_stages.cu#L71)** 每个 CTA 负责一个输出块. 256 个线程搬运和计算, 每 K32 每线程各搬 2 个 A 和 B 的 16 B 向量. 8 个 warp 排成 2x4, 每 warp 计算 64x32, 每线程累加 64 个 FP16 元素. cp.async.cg 提交后等待所需的组并做 CTA 同步, 再以 ldmatrix.x4 和 x2 取 A 和 B 供 HMMA16816 使用.
+**[执行分工](../../src/intermediate/19_three_stages.cu#L73)** 每个 CTA 负责一个输出块. 256 个线程搬运和计算, 每 K32 每线程各搬 2 个 A 和 B 的 16 B 向量. 8 个 warp 排成 2x4, 每 warp 计算 64x32, 每线程累加 64 个 FP16 元素. cp.async.cg 提交后等待所需的组并做 CTA 同步, 再以 ldmatrix.x4 和 x2 取 A 和 B 供 HMMA16816 使用.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -45,10 +45,10 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/19_three_stages.cu#L11)相对基线 [18_flat_b](../../src/intermediate/18_flat_b.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/19_three_stages.cu#L13)相对基线 [18_flat_b](../../src/intermediate/18_flat_b.cu) 的差分节选.
 
 ```diff
-@@ -11 +11 @@
+@@ -13 +13 @@
 -constexpr int Stages = 2, Threads = 256, MathThreads = 256;
 +constexpr int Stages = 3, Threads = 256, MathThreads = 256;
 ```
@@ -71,7 +71,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 三级循环每次传入不同 stage_id, 若编译器不能静态确定槽号, 会保留部分索引和分支开销.
 
-**策略** 对照[本版代码](../../src/intermediate/19_three_stages.cu#L12), 将消费端展开系数改为 3, 保持生产端不变. 核对动态指令是否减少, 同时检查代码膨胀与寄存器压力.
+**策略** 对照[本版代码](../../src/intermediate/19_three_stages.cu#L14), 将消费端展开系数改为 3, 保持生产端不变. 核对动态指令是否减少, 同时检查代码膨胀与寄存器压力.
 
 基线 `19_three_stages` / A `consumer_unroll`
 

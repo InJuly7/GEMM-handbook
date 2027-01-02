@@ -27,7 +27,7 @@ def features(code):
     if math != bm * bn * 32 // (64 * wn) or stages not in (2, 3):
         raise ValueError("inconsistent pipeline or warp partition")
     flags = {
-        "flat-b": "#define FP16_FLAT_B" in code,
+        "flat-b": "BLayout::K8" in code,
         "stages": stages == 3,
         "unroll-consumer": "ConsumerUnroll = 3;" in code,
         "persistent": grid != 2048,
@@ -53,7 +53,7 @@ def features(code):
         "wg-store": "BAR_SYNC(wg + 1" in code,
         "split-wait": "mma.issue(stage_addr(stage), k16, warp);\n                if (k16" in code,
         "no-a-xor": "TMA_LOAD_3D(dst, &mapA" in code,
-        "no-c-xor": "#define FP16_PLAIN_C" in code,
+        "no-c-xor": "Plain::C" in code,
         "early_scale": "if (step == 0) load_channel();" in code,
         "grid78": grid == 78,
         "bounds": "__launch_bounds__(Threads)" in code,
@@ -85,7 +85,7 @@ def verify_source(src):
     entry = kernel_name(src)
     if driver.verify_layout(src) != entry:
         raise ValueError(f"wrong GEMM entry in {src}")
-    for symbol in (f"void {entry}(", "#define FP16_PACKED_ARGS ", src.name,
+    for symbol in (f"void {entry}(", "PackedWorkspace<", src.name,
                    "SPDX-License-Identifier:", "2c3631b", "Apache-2.0", "GPL-3.0"):
         if symbol not in code:
             raise ValueError(f"{src} missing {symbol}")

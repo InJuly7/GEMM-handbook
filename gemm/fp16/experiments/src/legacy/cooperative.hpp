@@ -12,6 +12,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+
+constexpr int M = 4096, N = 8192, K = 8192;
+
 void check(cudaError_t status, int line) {
     if (status != cudaSuccess) {
         fprintf(stderr, "CUDA line %d: %s\n", line, cudaGetErrorString(status));
@@ -54,11 +57,12 @@ void init_inputs(half* a, half* b, bool exact) {
     CHECK(cudaGetLastError());
 }
 
-int main(int argc, char **argv) {
+template <int Blocks, int LockCount, class Kernel, class Launch>
+int benchmark(int argc, char **argv, Kernel kernel, Launch run) {
     cudaDeviceProp info{};
     CHECK(cudaGetDeviceProperties(&info, 0));
     int active = 0;
-    CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&active, gemm, 256, 0));
+    CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&active, kernel, 256, 0));
     printf("%s SM=%d resident=%d CTAs/SM\n", info.name, info.multiProcessorCount, active);
     // 归约有跨 CTA 依赖。所有版本都用同样的协作启动，保证全部 CTA 可同时驻留。
     if (!info.cooperativeLaunch || info.major != 9 || active * info.multiProcessorCount < Blocks) return 2;
@@ -73,9 +77,8 @@ int main(int argc, char **argv) {
     CHECK(cudaMalloc(&scale, N * sizeof(half)));
     CHECK(cudaMalloc(&locks, LockCount * sizeof(int)));
     CHECK(cudaMemset(locks, 0, LockCount * sizeof(int)));
-    void* args[] = {&a, &w, &c, &scale, &locks};
     auto launch = [&]() {
-        CHECK(cudaLaunchCooperativeKernel((void*)gemm, Blocks, 256, args));
+        run(a, w, c, scale, locks);
         CHECK(cudaGetLastError());
     };
     if (argc == 2 && !strcmp(argv[1], "--profile")) {
@@ -176,4 +179,5 @@ int main(int argc, char **argv) {
     CHECK(cudaFree(w));
     CHECK(cudaFree(b));
     CHECK(cudaFree(a));
+    return 0;
 }

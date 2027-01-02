@@ -2,7 +2,7 @@
 
 **A 以 K32 经共享内存跨 warp 复用**
 
-[路线表](README.md) · [本版代码](../../src/restore/l03_stage_a.cu#L23) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L193) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l03_stage_a.cu#L24) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L193) · [测试口径](../../../README.md)
 
 **稳定加速**　随机输入 24.3599 ms，22.57 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　普通全局读 M 为 603.98，普通共享读 M 为 1073.742。同批参照 [l_ref](l_ref.md) 分别为 0 和 0。
 
-**改哪里**　[只改这一项](../../src/restore/l04_stage_b.cu#L24)。B 的共享分块应减少重复全局加载，观察额外共享冲突。
+**改哪里**　[只改这一项](../../src/restore/l04_stage_b.cu#L25)。B 的共享分块应减少重复全局加载，观察额外共享冲突。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l03_stage_a.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l03_stage_a.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `1d4fb52d244efa87d3fe8ae08257ed762fbf815c466a8d7e706b933d8f3d222f`。
+源码 SHA-256 为 `bc06b4950f90716b1b90a4f0978092b33bb3d18e1380cd953cc5d842318ff1f2`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `e0f55e985f5e0a865065b80d18fd25fe107e00f9021c2ca7b96e9c14734ea67e`。

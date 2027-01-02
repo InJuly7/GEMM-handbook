@@ -51,7 +51,9 @@ def check_run(folder):
             continue
         data = path.read_bytes()
         if source == "SM90/bridge.cu":
-            data = data.replace(b'#include "../shared/main.cu"', b'#include "../SM80/main.cu"')
+            assert driver.digest(path) == driver.INDEX["bridge"]["current"]
+            assert sha == driver.INDEX["bridge"]["original"]
+            continue
         assert hashlib.sha256(data).hexdigest() == sha, source
     with (folder / "gpu.csv").open() as f:
         rows = list(csv.reader(f))[1:]

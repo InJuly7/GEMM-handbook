@@ -7,7 +7,7 @@
 目标函数静态 SASS 为 HMMA ×128、LDGDEPBAR ×7、LDGSTS ×21、LDSM ×64、STG ×8.
 
 - 提取前源码 SHA-256 `0cfbc4e6d9adc3ceb023f699ad3c2970b83817fe5312a58a53dbd574abe524ba`
-- 当前 .cu SHA-256 `5807fa3aa5174e4052f083b47a4c1f95e2846b15e9f2c728b60c873eca82ac43`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
+- 当前 .cu SHA-256 `0e3b0eae3d2878ead265b786a12ce7071b5b1a04c4aa2de0f8b5bd5b9de10710`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
 - 采样源码 SHA-256 `8730e6074bd0bc9e3fb1192ade32e1243778cb78f3f69e27227ff8a3a342d56e`
 - 提取前后目标指令编码 SHA-256 均为 `1d6884935d7187dcbc952bddec35ee26f399e53df36cc6ff142c9e12b1acd8b1`
 - 改写前模板版目标指令编码 SHA-256 `f0b3d223415f738066b9edd62b7c1d86d638c91df455acea5bd201f198f33f45`

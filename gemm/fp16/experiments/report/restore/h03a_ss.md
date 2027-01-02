@@ -54,7 +54,7 @@ SS 要求描述符、四 warp 发射及提交等待，寄存器归属和写回�
 目标函数静态 SASS 为 HGMMA ×32、LDGDEPBAR ×7、LDGSTS ×51、SHFL ×64、STG ×16.
 
 - 提取前源码 SHA-256 `2fd85a8ee642ac70a2d85a525c820a82134896d753636ba678570e2283a44b01`
-- 当前 .cu SHA-256 `549ad6c55569093038b7f519b085110a9294df66efffeaa409a5a1f41ded7c09`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
+- 当前 .cu SHA-256 `b3564375ab831e40bbe5011a1842966ce0feddf72ca140750cefcedf247e430c`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
 - 采样源码 SHA-256 `109e685e4851349f9cd228de4e36d3ca457f2e4c821976f6bb3f8a7ba6b5013a`
 - 提取前后目标指令编码 SHA-256 均为 `fb59991ec8abca777bb5949b22ce3a38a8473b16cba33a5b8400e1c2bbb3f78a`
 - 改写前模板版目标指令编码 SHA-256 `06b8c7548ffe62d21fcf698bb313d3d1c249630f108b0e9b32b7362484881a2f`

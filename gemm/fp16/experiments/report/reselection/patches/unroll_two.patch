@@ -7,5 +7,5 @@
 +// unroll_two | mainline=16_next_a | baseline=p15_next_a | direction=loop-unroll | change=K32 外循环展开两次
 +// 思路来源: LeetCUDA 8cf84d6, FP16 sm_90a.
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a unroll_two.cu -lcublas -o bench && ./bench
-@@ -99,0 +100 @@
+@@ -100,0 +101 @@
 +#pragma unroll 2

@@ -22,14 +22,14 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
-**[执行分工](../../src/intermediate/wgmma_wide.cu#L77)** 2048 个 CTA 各算一个输出块. 128 个线程搬运和计算. 每 K32 每线程搬 2 个 A 和 8 个 B 的 16 B 向量, 每线程累加 128 个 FP16 元素. 4 个 warp 组成一个 warpgroup, 用共享内存描述符共同发射. 每 K32 沿 N 切 4 段, 沿 K 做 2 步, 共 8 条 WGMMA.
+**[执行分工](../../src/intermediate/wgmma_wide.cu#L79)** 2048 个 CTA 各算一个输出块. 128 个线程搬运和计算. 每 K32 每线程搬 2 个 A 和 8 个 B 的 16 B 向量, 每线程累加 128 个 FP16 元素. 4 个 warp 组成一个 warpgroup, 用共享内存描述符共同发射. 每 K32 沿 N 切 4 段, 沿 K 做 2 步, 共 8 条 WGMMA.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
 | Grid / Block | 2048x1x1 / 128x1x1 | 寄存器/线程 | 163 |
 | CTA Tile | 64x256x32 | SMEM/CTA | 93 KiB, 另有驱动保留 1 KiB |
-| [源码 Warp Tile](../../src/intermediate/wgmma_wide.cu#L10) | 64x64x32 | 实测 Occupancy | 12.486% |
-| [单条 WGMMA](../../src/intermediate/wgmma_wide.cu#L31) | 64x64x16 | Warpgroup Tile | 64x256x32 |
+| [源码 Warp Tile](../../src/intermediate/wgmma_wide.cu#L12) | 64x64x32 | 实测 Occupancy | 12.486% |
+| [单条 WGMMA](../../src/intermediate/wgmma_wide.cu#L33) | 64x64x16 | Warpgroup Tile | 64x256x32 |
 | Pipeline Stages | 3 | 计算路径 | HGMMA FP16 |
 
 耗时取正逆序共 14 个批均值的合并中位数. 节时 G 为两序各自按中位数计算的节时率均值. 耗时占比为 1 - G, 加速比为 1 / (1 - G).
@@ -46,21 +46,21 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/wgmma_wide.cu#L29)相对基线 [consumer_unroll](../../src/intermediate/consumer_unroll.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/wgmma_wide.cu#L31)相对基线 [consumer_unroll](../../src/intermediate/consumer_unroll.cu) 的差分节选.
 
 ```diff
-@@ -10,2 +10,2 @@
+@@ -12,2 +12,2 @@
 -constexpr int BM = 128, BN = 128, WN = 32, Grid = 2048;
 -constexpr int Stages = 3, Threads = 256, MathThreads = 256;
 +constexpr int BM = 64, BN = 256, WN = 64, Grid = 2048;
 +constexpr int Stages = 3, Threads = 128, MathThreads = 128;
-@@ -40,4 +45,16 @@
+@@ -42,4 +47,16 @@
 +            WGMMA_M64N64K16_F16F16F16(reg[j], db, da);
-@@ -45,6 +62 @@
+@@ -47,6 +64 @@
 +        WGMMA_COMMIT_GROUP();
-@@ -54,8 +65,3 @@
+@@ -56,8 +67,3 @@
 -            for (int i = 0; i < 4; ++i) HMMA16816(reg[i][j], frag.a[i], frag.b[j]);
-@@ -127,3 +131,2 @@
+@@ -129,3 +133,2 @@
 +                mma.issue(stage_addr(stage), k16, warp);
 ```
 
@@ -83,7 +83,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 固定网格使一个 CTA 能处理多个输出块, 有机会摊薄启动和初始化开销. 2048 除以 156 仍余 20 块.
 
-**策略** 对照[本版代码](../../src/intermediate/wgmma_wide.cu#L10), 将 Grid 从 2048 改到 156, 复用现有调度循环. 检查资源驻留率和最后一轮的不均衡.
+**策略** 对照[本版代码](../../src/intermediate/wgmma_wide.cu#L12), 将 Grid 从 2048 改到 156, 复用现有调度循环. 检查资源驻留率和最后一轮的不均衡.
 
 基线 `wgmma_wide` / A `wgmma_persistent`
 

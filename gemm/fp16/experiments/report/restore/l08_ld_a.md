@@ -2,7 +2,7 @@
 
 **仅 A 用 ldmatrix.x4**
 
-[路线表](README.md) · [本版代码](../../src/restore/l08_ld_a.cu#L62) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L289) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l08_ld_a.cu#L63) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L289) · [测试口径](../../../README.md)
 
 **稳定加速**　随机输入 8.4407 ms，65.13 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　普通共享读 M 为 134.218，短依赖 PC % 为 22.311。同批参照 [l_ref](l_ref.md) 分别为 0 和 0.112。
 
-**改哪里**　[只改这一项](../../src/restore/l09_ld_b.cu#L67)。B 需转置读取，比较指令节省和共享读冲突。
+**改哪里**　[只改这一项](../../src/restore/l09_ld_b.cu#L68)。B 需转置读取，比较指令节省和共享读冲突。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l08_ld_a.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2134。本地采集在 `codex-output/fp16/leet_experiments/l08_ld_a.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `ef28dd5ee6c49788b330b359dda1cd1329d3c3d219f8b6862180cc5097dd3640`。
+源码 SHA-256 为 `e20d9caa12c15f28ae7a7b16417d3931837a24e65ed171119792ebbc02f078fe`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `0123284b59e0b8a1b5b786581850d681fc1e1eafa690a09b3c672d82c013c9e1`。

@@ -2,7 +2,7 @@
 
 **B 的协作搬运改用 16 B 向量**
 
-[路线表](README.md) · [本版代码](../../src/restore/l06_vector_b.cu#L29) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L254) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l06_vector_b.cu#L30) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L254) · [测试口径](../../../README.md)
 
 **稳定加速**　随机输入 19.7724 ms，27.80 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　HMMA FP16 峰值比 % 为 0，动态 warp 指令 M 为 6914.54。同批参照 [l_ref](l_ref.md) 分别为 92.605 和 462.356。
 
-**改哪里**　[只改这一项](../../src/restore/l07_mma.cu#L76)。MMA 要求指定的 lane 片段，沿用 SIMT 标量寄存器会混淆行列，检查 HMMA 发射。
+**改哪里**　[只改这一项](../../src/restore/l07_mma.cu#L77)。MMA 要求指定的 lane 片段，沿用 SIMT 标量寄存器会混淆行列，检查 HMMA 发射。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l06_vector_b.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l06_vector_b.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `06a64a3019da00af53f38681ed10251131a675ca8fee49f7d663572a1dfbc7ce`。
+源码 SHA-256 为 `71a8e0bcf2d1a96466d39ebe7bd47bdd5eb28e039d5257ec19ed757b07519c28`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `7f3eb589efc2f822c0714c532a6a1688a457a7098a1c596303fc932e7172a09c`。

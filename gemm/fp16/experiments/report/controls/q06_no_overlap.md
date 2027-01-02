@@ -2,7 +2,7 @@
 
 **保留双槽与 A 首片先读，关闭下一块提前搬运**
 
-[路线表](README.md) · [本版代码](../../src/controls/q06_no_overlap.cu#L96) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L327) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/controls/q06_no_overlap.cu#L97) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L327) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 6.5504 ms，83.93 TFLOP/s。
 
@@ -86,6 +86,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet gemm/fp16/experiments/src/controls/q06_no_overlap.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet/q06_no_overlap.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `76084ec42fe7af1309381fae99b851621b27f73aaf0dc6b162297fe091ee08dc`。
+源码 SHA-256 为 `2c17294932bf345a7b3367999db8a02bb3a751729ac9286dc6372eba0d5c7f1e`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `e5a7323834beca47feb552040cdd0478608788193fbdcd28f78d13e0115a70b1`。

@@ -83,7 +83,7 @@ def verify_sources(files, plan):
         point = spec["point"].removeprefix("control-")
         s = src.read_text()
         driver.verify_layout(src)
-        common = s.split("constexpr int BPad = ", 1)[1].split("\n", 1)[1].replace("../../../benchmark.hpp", "../benchmark.hpp")
+        common = s.split("constexpr int BPad = ", 1)[1].split("\n", 1)[1]
         if harness is None:
             harness = common
         if common != harness:

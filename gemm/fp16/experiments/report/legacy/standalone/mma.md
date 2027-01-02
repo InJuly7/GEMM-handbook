@@ -6,7 +6,7 @@
 
 **本版指标**　HMMA 距自身峰值只差 7.53 个百分点，仍需 67.109 M 条 LDSM，每线程使用 128 个寄存器。H20 上同精度 HGMMA 的[持续峰值](../reports.md#metrics)约为 HMMA 的 1.5 倍。这条路径有机会同时提高计算上限、减少片段装载。
 
-**改哪里**　替换 [load_fragment](../../../src/legacy/standalone/mma.cu#L53) 和 [compute](../../../src/legacy/standalone/mma.cu#L76)，把四个 warp 合成一个 warpgroup，通过共享描述符读取 A、B。输出按 64×128 重新映射，保持 128×128×32 CTA、三级流水和整块调度。
+**改哪里**　替换 [load_fragment](../../../src/legacy/standalone/mma.cu#L52) 和 [compute](../../../src/legacy/standalone/mma.cu#L75)，把四个 warp 合成一个 warpgroup，通过共享描述符读取 A、B。输出按 64×128 重新映射，保持 128×128×32 CTA、三级流水和整块调度。
 
 **验证标准**　若两条路径达到相近的各自峰值比例，按峰值比估算节时约 1−1/1.5 = 33%。检查 LDSM 是否归零、寄存器是否减少，并用实测 TFLOP/s 验证。指令等待和写回变化都会影响估算。
 
@@ -20,7 +20,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、C 行主序，B 预排为 [K/8,N,8]，单位缩放，不计重排。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-[装载](../../../src/legacy/standalone/mma.cu#L30)让 A 用 64 B swizzle，B 按预排布局进共享内存。[warp 读片段](../../../src/legacy/standalone/mma.cu#L53)直接用 x2 取 B，配合 A 的 x4、两套片段和 16×8×16 MMA。[常驻网格](../../../src/legacy/standalone/mma.cu#L167)让 156 个 CTA 循环领整块，写回含单位缩放。
+[装载](../../../src/legacy/standalone/mma.cu#L29)让 A 用 64 B swizzle，B 按预排布局进共享内存。[warp 读片段](../../../src/legacy/standalone/mma.cu#L52)直接用 x2 取 B，配合 A 的 x4、两套片段和 16×8×16 MMA。[常驻网格](../../../src/legacy/standalone/mma.cu#L166)让 156 个 CTA 循环领整块，写回含单位缩放。
 
 相对同轮 register_reuse，寄存器 96 → 128，SM 活跃极差 3.76% → 7.29%，写扇区从约 4.19 M 降到 2.10 M。多项变化同时发生，本版作为新基线。
 

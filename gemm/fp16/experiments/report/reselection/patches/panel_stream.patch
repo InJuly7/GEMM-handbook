@@ -6,7 +6,7 @@
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a grid_312.cu -lcublas -o bench && ./bench
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a panel_stream.cu -lcublas -o bench && ./bench
-@@ -33,0 +34,9 @@
+@@ -34,0 +35,9 @@
 +// Divide the tail evenly in K32 units. A CTA can touch two output tiles.
 +// No spinning: the last arriving slice reduces the saved half2 partials.
 +constexpr int Grid = 312, Full = Grid * 6;
@@ -16,18 +16,18 @@
 +#define ARRIVE_LAST(old, ptr) \
 +    asm volatile("atom.acq_rel.gpu.global.add.u32 %0, [%1], 1;" : "=r"(old) : "l"(ptr) : "memory")
 +
-@@ -34,0 +44 @@
+@@ -35,0 +45 @@
 +// 工作区 partials[176,3,8192] 为 uint32 打包 half2, counts[176] 为 uint32 到达计数.
-@@ -37,4 +47,4 @@
+@@ -38,4 +48,4 @@
 -// 常驻 CTA 按 gridDim.x 步长领取完整块.
 -// dim3 grid(312);
 -// gemm_fp16_grid_312<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 -__global__ void __launch_bounds__(256) gemm_fp16_grid_312(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
 +// 前 6 轮整块, 尾部 176 块按 K 分片, 末到 CTA 归约.
 +// dim3 grid(Grid);
-+// gemm_fp16_panel_stream<<<grid, 256, Smem>>>(a, b, c, M, N, K, partials, counts);
++// gemm_fp16_panel_stream<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);
 +__global__ void __launch_bounds__(256) gemm_fp16_panel_stream(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
-@@ -42,2 +52,8 @@
+@@ -43,2 +53,8 @@
 -    // A resident CTA visits tiles separated by the grid size.
 -    for (int tile = blockIdx.x; tile < (M / 128) * (N / 128); tile += gridDim.x) {
 +    unsigned last = 0;
@@ -38,16 +38,16 @@
 +        const int tile = split ? Full + cursor / 256 : blockIdx.x + round * Grid;
 +        const int first = split ? cursor % 256 : 0;
 +        const int count = split ? min(256 - first, end - cursor) : 256;
-@@ -91 +107 @@
+@@ -92 +108 @@
 -        const int tiles = K / 32;
 +        const int tiles = count;
-@@ -93 +109 @@
+@@ -94 +110 @@
 -        for (int i = 0; i < STAGES - 1; ++i) load_tile(i * 32, i);
 +        for (int i = 0; i < STAGES - 1; ++i) load_tile((first + i) * 32, i);
-@@ -97 +113 @@
+@@ -98 +114 @@
 -            load_tile(i * 32, i % STAGES);
 +            load_tile((first + i) * 32, i % STAGES);
-@@ -104,0 +121,28 @@
+@@ -105,0 +122,28 @@
 +        }
 +        if (split) {
 +            int index = tile - Full;
@@ -76,8 +76,15 @@
 +                if (parts == 3) value = __hadd2(value, *reinterpret_cast<half2 *>(dst + 16384 + i * 256));
 +                acc[i] = *reinterpret_cast<uint32_t *>(&value);
 +            }
-@@ -119,2 +163,2 @@
--#define FP16_KERNEL gemm_fp16_grid_312
--#define FP16_RESIDENT 312
-+#define FP16_KERNEL gemm_fp16_panel_stream
-+#define FP16_TAIL
+@@ -125,5 +169,6 @@
+-    if (Smem > 49152) configure_smem(gemm_fp16_grid_312, Smem);
+-    return benchmark(argc, argv, [](auto a, auto b, auto c) {
+-        dim3 grid(312);
+-        gemm_fp16_grid_312<<<grid, 256, Smem>>>(a, b, c, M, N, K);
+-    }, Stages, Smem);
++    TailWorkspace<Tail, Slots> ws{};
++    if (Smem > 49152) configure_smem(gemm_fp16_panel_stream, Smem);
++    return benchmark(argc, argv, [&ws](auto a, auto b, auto c) {
++        dim3 grid(Grid);
++        gemm_fp16_panel_stream<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);
++    }, Stages, Smem, ws);

@@ -2,7 +2,7 @@
 
 **重新分配 lane 的列归属，B 和 C 必须一致**
 
-[路线表](README.md) · [本版代码](../../src/restore/l02_lanes.cu#L29) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L209) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l02_lanes.cu#L30) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L209) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 61.0704 ms，9.00 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　普通全局读 M 为 1610.613，普通共享读 M 为 0。同批参照 [l_ref](l_ref.md) 分别为 0 和 0。
 
-**改哪里**　[只改这一项](../../src/restore/l03_stage_a.cu#L23)。将重复的 A 读取换成共享访问，写完才能消费，所有读者结束后才能覆盖。
+**改哪里**　[只改这一项](../../src/restore/l03_stage_a.cu#L24)。将重复的 A 读取换成共享访问，写完才能消费，所有读者结束后才能覆盖。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l02_lanes.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l02_lanes.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `5cba8a265f93f385c316bb8bab004ac0545fbe238db66c968281ddfb17681015`。
+源码 SHA-256 为 `86a09f578ee891e5164792ccefb07a7fa35c755c502ef97b860cff2440bd783b`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `0e2ec43d01f241ae9a263b5f2bb7b5bce8f8c73f8f9ac44703bede89d7628483`。

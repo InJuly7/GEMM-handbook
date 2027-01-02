@@ -3,6 +3,7 @@
 // 思路来源: LeetCUDA 8cf84d6, SM90a FP16, WGMMA SS using native row-major inputs.
 // nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a stream_64.cu -lcublas -o bench && ./bench
 
+#include "../benchmark.hpp"
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include <stdint.h>
@@ -46,7 +47,7 @@ static_assert(Step <= 256 && Slots <= 3);
 // threadIdx.x / 128 选 warpgroup. 两组沿 M 各算 64x128, 每 warp 写 16x128, 每线程累加 64 个 FP16 值.
 // 前 6 轮整块, 尾部 176 块按 K 分片, 末到 CTA 归约.
 // dim3 grid(Grid);
-// gemm_fp16_stream_64<<<grid, 256, Smem>>>(a, b, c, M, N, K, partials, counts);
+// gemm_fp16_stream_64<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);
 __global__ void __launch_bounds__(256, 4) gemm_fp16_stream_64(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
     const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
     unsigned last = 0;
@@ -160,6 +161,15 @@ __global__ void __launch_bounds__(256, 4) gemm_fp16_stream_64(const half *__rest
 constexpr int Stages = 2, BM = 128, BN = 128, TileK = 32;
 constexpr bool BlockSwizzle = false;
 constexpr int BPad = 0;
-#define FP16_KERNEL gemm_fp16_stream_64
-#define FP16_TAIL
-#include "../benchmark.hpp"
+constexpr int Smem = Stages * TileK * (BM + BN + BPad) * sizeof(half);
+constexpr int Stripe = BlockSwizzle ? 2048 : N;
+static_assert(M % BM == 0 && N % Stripe == 0 && Stripe % BN == 0 && K % TileK == 0 && K / TileK >= Stages - 1);
+
+int main(int argc, char **argv) {
+    TailWorkspace<Tail, Slots> ws{};
+    if (Smem > 49152) configure_smem(gemm_fp16_stream_64, Smem);
+    return benchmark(argc, argv, [&ws](auto a, auto b, auto c) {
+        dim3 grid(Grid);
+        gemm_fp16_stream_64<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);
+    }, Stages, Smem, ws);
+}

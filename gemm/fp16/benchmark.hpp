@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
-// Include once after the GEMM definition and its per-kernel configuration.
+// Include above the GEMM. The caller supplies the actual launch in main().
 // One .cu is one executable. Only the launch and its error check are timed.
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -68,13 +68,6 @@ void reference_gemm(const half *a, const half *b, float *ref, int M, int N, int 
 
 namespace {
 constexpr int M = 4096, N = 8192, K = 8192;
-#ifndef FP16_PACKED_ARGS
-constexpr int Stripe = BlockSwizzle ? 2048 : N;
-static_assert(M % BM == 0 && N % Stripe == 0 && Stripe % BN == 0 && K % TileK == 0 && K / TileK >= Stages - 1);
-#ifndef FP16_EXTERNAL_REFERENCE
-constexpr int Smem = Stages * TileK * (BM + BN + BPad) * sizeof(half);
-#endif
-#endif
 
 void check(cudaError_t status, int line) {
     if (status != cudaSuccess) {
@@ -84,41 +77,34 @@ void check(cudaError_t status, int line) {
 }
 #define CHECK(call) check((call), __LINE__)
 
-#if defined(FP16_PACKED_ARGS)
-#include "packed.hpp"
-#elif defined(FP16_TAIL)
-uint32_t *partials;
-unsigned *counts;
-void prepare_workspace(half *, half *, half *) {
-    CHECK(cudaMalloc(&partials, Tail * Slots * 8192 * sizeof(uint32_t)));
-    CHECK(cudaMalloc(&counts, Tail * sizeof(unsigned)));
-    CHECK(cudaMemset(counts, 0, Tail * sizeof(unsigned)));
-}
-void release_workspace() {
-    CHECK(cudaFree(partials));
-    CHECK(cudaFree(counts));
-}
-#else
-void prepare_workspace(half *, half *, half *) {}
-void release_workspace() {}
-#endif
+// Optional workspace hooks run outside the measured interval.
+struct NoWorkspace {
+    void allocate(half *, half *, half *) {}
+    void prepare(half *) {}
+    bool valid() const { return true; }
+    void release() {}
+};
 
-void launch(const half *a, const half *b, half *c) {
-#if defined(FP16_PACKED_ARGS)
-    FP16_KERNEL<<<Grid, Threads, Smem>>>(FP16_PACKED_ARGS);
-#elif defined(FP16_TAIL)
-    dim3 grid(Grid);
-    FP16_KERNEL<<<grid, 256, Smem>>>(a, b, c, M, N, K, partials, counts);
-#else
-#ifdef FP16_RESIDENT
-    dim3 grid(FP16_RESIDENT);
-#else
-    dim3 grid(Stripe / BN, M / BM, N / Stripe);
-#endif
-    FP16_KERNEL<<<grid, 256, Smem>>>(a, b, c, M, N, K);
-#endif
-    CHECK(cudaGetLastError());
-}
+template <int Tail, int Slots>
+struct TailWorkspace : NoWorkspace {
+    uint32_t *partials;
+    unsigned *counts;
+
+    void allocate(half *, half *, half *) {
+        CHECK(cudaMalloc(&partials, Tail * Slots * 8192 * sizeof(uint32_t)));
+        CHECK(cudaMalloc(&counts, Tail * sizeof(unsigned)));
+        CHECK(cudaMemset(counts, 0, Tail * sizeof(unsigned)));
+    }
+    bool valid() const {
+        std::vector<unsigned> state(Tail);
+        CHECK(cudaMemcpy(state.data(), counts, state.size() * sizeof(unsigned), cudaMemcpyDeviceToHost));
+        return std::all_of(state.begin(), state.end(), [](unsigned v) { return v == 0; });
+    }
+    void release() {
+        CHECK(cudaFree(partials));
+        CHECK(cudaFree(counts));
+    }
+};
 
 // One thread per FP16 element. A[M,K] and B[K,N] each use size/256 blocks.
 // fill<<<size/256,256>>>(dst, size, seed, exact), M=4096, N=K=8192.
@@ -138,13 +124,9 @@ void init_inputs(half *a, half *b, bool exact) {
     CHECK(cudaGetLastError());
     fill<<<K * N / 256, 256>>>(b, K * N, FP16_SEED_B, exact);
     CHECK(cudaGetLastError());
-#ifdef FP16_PACKED_ARGS
-    pack_b<<<K * N / 256, 256>>>(b, packed);
-    CHECK(cudaGetLastError());
-#endif
 }
 
-bool validate(half *a, half *b, half *c, float *ref, bool exact) {
+bool validate(half *c, float *ref, bool exact) {
     std::vector<half> out(M * N);
     std::vector<float> gold(M * N);
     CHECK(cudaMemcpy(out.data(), c, M * N * sizeof(half), cudaMemcpyDeviceToHost));
@@ -170,27 +152,18 @@ bool validate(half *a, half *b, half *c, float *ref, bool exact) {
            max_abs,
            rel,
            ok ? "PASS" : "FAIL");
-#if defined(FP16_PACKED_ARGS)
-    std::vector<int> state(65536);
-    CHECK(cudaMemcpy(state.data(), locks, state.size() * sizeof(int), cudaMemcpyDeviceToHost));
-#elif defined(FP16_TAIL)
-    std::vector<unsigned> state(Tail);
-    CHECK(cudaMemcpy(state.data(), counts, state.size() * sizeof(unsigned), cudaMemcpyDeviceToHost));
-#endif
-#if defined(FP16_PACKED_ARGS) || defined(FP16_TAIL)
-    ok &= std::all_of(state.begin(), state.end(), [](auto v) { return v == 0; });
-#endif
     return ok;
 }
 
-void benchmark(const half *a, const half *b, half *c) {
+template <class Launch>
+void time_kernel(Launch launch) {
     constexpr int warmup = 5, runs = 7, batch = 3;
     cudaEvent_t events[runs + 1];
     for (auto &e : events) CHECK(cudaEventCreate(&e));
-    for (int i = 0; i < warmup; ++i) launch(a, b, c);
+    for (int i = 0; i < warmup; ++i) launch();
     CHECK(cudaEventRecord(events[0]));
     for (int i = 0; i < runs; ++i) {
-        for (int j = 0; j < batch; ++j) launch(a, b, c);
+        for (int j = 0; j < batch; ++j) launch();
         CHECK(cudaEventRecord(events[i + 1]));
     }
     CHECK(cudaEventSynchronize(events[runs]));
@@ -208,25 +181,35 @@ void benchmark(const half *a, const half *b, half *c) {
 }
 }  // namespace
 
-int main(int argc, char **argv) {
+template <class Kernel>
+void configure_smem(Kernel kernel, int bytes) {
+    CHECK(cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes));
+}
+
+template <class Launch, class Workspace = NoWorkspace>
+int benchmark(int argc, char **argv, Launch run, int stages, int smem, Workspace &&workspace = {}) {
     cudaDeviceProp prop{};
     CHECK(cudaGetDeviceProperties(&prop, 0));
-    printf("%s sm_%d%d M=%d N=%d K=%d FP16 inputs/acc/output stages=%d smem=%d\n", prop.name, prop.major, prop.minor, M, N, K, Stages, Smem);
-#ifndef FP16_PACKED_ARGS
-    if (Smem > 49152)
-#endif
-        CHECK(cudaFuncSetAttribute(FP16_KERNEL, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
+    printf("%s sm_%d%d M=%d N=%d K=%d FP16 inputs/acc/output stages=%d smem=%d\n", prop.name, prop.major, prop.minor, M, N, K, stages, smem);
     half *a, *b, *c;
     float *ref;
     CHECK(cudaMalloc(&a, M * K * sizeof(half)));
     CHECK(cudaMalloc(&b, K * N * sizeof(half)));
     CHECK(cudaMalloc(&c, M * N * sizeof(half)));
-    prepare_workspace(a, b, c);
+    workspace.allocate(a, b, c);
+    auto launch = [&]() {
+        run(a, b, c);
+        CHECK(cudaGetLastError());
+    };
+    auto verify = [&](bool exact) {
+        return validate(c, ref, exact) && workspace.valid();
+    };
     if (argc == 2 && !strcmp(argv[1], "--profile")) {
         init_inputs(a, b, false);
-        for (int i = 0; i < 6; ++i) launch(a, b, c);
+        workspace.prepare(b);
+        for (int i = 0; i < 6; ++i) launch();
         CHECK(cudaDeviceSynchronize());
-        release_workspace();
+        workspace.release();
         CHECK(cudaFree(c));
         CHECK(cudaFree(b));
         CHECK(cudaFree(a));
@@ -236,19 +219,20 @@ int main(int argc, char **argv) {
     bool ok = true;
     for (bool exact : {true, false}) {
         init_inputs(a, b, exact);
+        workspace.prepare(b);
         CHECK(cudaMemset(c, 0xff, M * N * sizeof(half)));
-        launch(a, b, c);
+        launch();
         reference_gemm(a, b, ref, M, N, K);
-        ok &= validate(a, b, c, ref, exact);
+        ok &= verify(exact);
         if (ok) {
-            benchmark(a, b, c);
+            time_kernel(launch);
 #ifndef FP16_EXTERNAL_REFERENCE
-            ok &= validate(a, b, c, ref, exact);
+            ok &= verify(exact);
 #endif
         }
     }
     CHECK(cudaFree(ref));
-    release_workspace();
+    workspace.release();
     CHECK(cudaFree(c));
     CHECK(cudaFree(b));
     CHECK(cudaFree(a));

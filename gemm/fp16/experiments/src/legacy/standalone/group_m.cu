@@ -4,12 +4,11 @@
 // 思路来源: Humming 2c3631b 固定形状重写，输入与校验沿用 ../shared/main.cu。CUDA 12.8，H20-3e。
 // nvcc -O3 -std=c++17 -arch=sm_90a -lineinfo group_m.cu -lcublas -o group_m && ./group_m
 
-#include <cuda_runtime.h>
+#include "../cooperative.hpp"
 #include <cuda_fp16.h>
 #include <cuda/atomic>
 #include <cstdint>
 
-constexpr int M = 4096, N = 8192, K = 8192;
 constexpr int Tiles = (M / 128) * (N / 128), Steps = K / 32, Blocks = 156;
 static_assert(Tiles == 2048 && Steps == 256 && Blocks == 78 * 2);
 
@@ -234,4 +233,10 @@ __global__ void __launch_bounds__(256, 2) gemm(const half* a, const half* w, hal
 
 // 以下仅为独立验证和计时。预排 B、创建 cuBLAS 参考、分配内存均在计时区间外。
 constexpr int LockCount = 20;
-#include "../cooperative.hpp"
+
+int main(int argc, char **argv) {
+    return benchmark<Blocks, LockCount>(argc, argv, gemm, [](auto a, auto w, auto c, auto scale, auto locks) {
+        void *args[] = {&a, &w, &c, &scale, &locks};
+        CHECK(cudaLaunchCooperativeKernel((void *)gemm, Blocks, 256, args));
+    });
+}

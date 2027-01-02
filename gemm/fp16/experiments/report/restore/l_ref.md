@@ -2,7 +2,7 @@
 
 **未经算法改动的 LeetCUDA 原始特化**
 
-[路线表](README.md) · [本版代码](../../src/restore/l_ref.cu#L104) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L180) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l_ref.cu#L105) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L180) · [测试口径](../../../README.md)
 
 **原版参照**　随机输入 6.1920 ms，88.78 TFLOP/s。
 
@@ -58,6 +58,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l_ref.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l_ref.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `bcdcdcc889667d7e3826efd715d624eee56d244bb3289de6e08714d795f1d157`。
+源码 SHA-256 为 `e66120298d9fb074a681220f7725bc4f4915ba6a3381840a0e275377737138b9`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `1339879d195ba4972f11a786e5d4ca32ea0eb37a8bc7b2584707dcd8920bef3e`。

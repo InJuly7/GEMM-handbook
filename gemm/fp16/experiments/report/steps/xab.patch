@@ -6,12 +6,12 @@
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a async_a.cu -lcublas -o bench && ./bench
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a xab.cu -lcublas -o bench && ./bench
-@@ -42 +42 @@
+@@ -43 +43 @@
 -        const int physical = ak;
 +        const int physical = ak ^ ((ar & 4) << 1);
-@@ -50 +50 @@
+@@ -51 +51 @@
 -            *reinterpret_cast<int4 *>(bd) = *reinterpret_cast<const int4 *>(bs);
 +            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
-@@ -66 +66 @@
+@@ -67 +67 @@
 -                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + c);
 +                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + (c ^ ((r & 4) << 1)));

@@ -118,7 +118,7 @@ def line(track, name, parent):
     for op, _, _, a, b in diff.get_opcodes():
         if op != "equal" and a > 5:
             for i in range(a, max(b, a + 1)):
-                if i < len(s) and s[i].strip() and not s[i].strip().startswith(("//", "#define FP16_KERNEL")):
+                if i < len(s) and s[i].strip() and not s[i].strip().startswith(("//", "#include")):
                     return i + 1
     raise ValueError(name)
 

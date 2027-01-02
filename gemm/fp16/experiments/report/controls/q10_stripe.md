@@ -2,7 +2,7 @@
 
 **CTA 按 N 方向 2048 列分条**
 
-[路线表](README.md) · [本版代码](../../src/controls/q10_stripe.cu#L31) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L185) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/controls/q10_stripe.cu#L32) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L185) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 6.0092 ms，91.49 TFLOP/s。
 
@@ -86,6 +86,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet gemm/fp16/experiments/src/controls/q10_stripe.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet/q10_stripe.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `abedb7437aa93fee42018c3023b634f18dac927f79bdde482f22a894144b03cc`。
+源码 SHA-256 为 `7d9c82d54429c3a9aaab39f371f28a9ebef25dd756618564c3a7501e4a83cbf6`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `4b7fd7c2200d0862aca7b2a58cb3915db6a77fa4647a6e7705478b7fe98ce82e`。

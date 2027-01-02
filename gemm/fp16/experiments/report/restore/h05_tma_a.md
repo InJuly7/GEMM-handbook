@@ -54,7 +54,7 @@ A 描述符及到达字节数必须匹配，禁用额外数据预取.
 目标函数静态 SASS 为 HGMMA ×32、LDGSTS ×41、SHFL ×64、STG ×16、UTMALDG ×5.
 
 - 提取前源码 SHA-256 `6352e39a03197810f68bcf7b2e946f1d20d85d2e91d82c5a08541942423eb3c7`
-- 当前 .cu SHA-256 `53fc7e1e17b6926aff809a793b86417c5ec71e6cecc69d8cb71db619e0689d95`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
+- 当前 .cu SHA-256 `c473ce9e794f086949a27a53526ed3f1fddc60c6a6384d56904b03f570eda5f0`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
 - 采样源码 SHA-256 `dfab97471df949a755589d90d35ff7e06032116428a7814f0f4ff335955e2850`
 - 提取前后目标指令编码 SHA-256 均为 `1f646c983dbf4689498c38a8c4520a210b7bcdcffd8063db92404ea5fa8fda1b`
 - 改写前模板版目标指令编码 SHA-256 `d2d36ab6733b4257ff75ccc130476ffa5c57da89d39f5fed9cc6325c28fb3bbb`

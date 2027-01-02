@@ -25,7 +25,7 @@
 | SM90 [mma](standalone/mma.md) | HMMA 92.47%，每线程 128 个寄存器 | 用 WGMMA 从共享内存直接读取 A、B | [wgmma](standalone/wgmma.md) | 节时 32.60% |
 | SM90 [wgmma](standalone/wgmma.md) | SM 活跃极差 7.29%，尾轮仅 20 块 | 只切最后 20 个 tile 的 K，补齐尾波 | [stream_k](standalone/stream_k.md) | 节时 5.81% |
 | SM90 [stream_k](standalone/stream_k.md) | L2 命中 71.30%，DRAM 读 1.877 GB | 每 8 个 M 块复用 B | [group_m](standalone/group_m.md) | 节时 0.26% |
-| SM90 [group_m](standalone/group_m.md) | 屏障 87.55%，HGMMA 98.54% | 尝试后移第二组 WGMMA 等待 | [split_wait](../../src/legacy/standalone/split_wait.cu#L121) | 未稳定加速，保留 group_m |
+| SM90 [group_m](standalone/group_m.md) | 屏障 87.55%，HGMMA 98.54% | 尝试后移第二组 WGMMA 等待 | [split_wait](../../src/legacy/standalone/split_wait.cu#L120) | 未稳定加速，保留 group_m |
 
 <details>
 <summary>各版计时、直接父版和 NCU 指标数</summary>

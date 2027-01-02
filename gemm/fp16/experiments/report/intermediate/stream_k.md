@@ -22,14 +22,14 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
-**[执行分工](../../src/intermediate/stream_k.cu#L108)** 156 个 CTA 先处理 13 轮整块任务, 再沿 K 分担余下 20 块. 128 个线程搬运和计算. 每 K32 每线程搬 2 个 A 和 8 个 B 的 16 B 向量, 每线程累加 128 个 FP16 元素. 4 个 warp 组成一个 warpgroup, 用共享内存描述符共同发射. 每 K32 沿 N 切 4 段, 沿 K 做 2 步, 共 8 条 WGMMA.
+**[执行分工](../../src/intermediate/stream_k.cu#L110)** 156 个 CTA 先处理 13 轮整块任务, 再沿 K 分担余下 20 块. 128 个线程搬运和计算. 每 K32 每线程搬 2 个 A 和 8 个 B 的 16 B 向量, 每线程累加 128 个 FP16 元素. 4 个 warp 组成一个 warpgroup, 用共享内存描述符共同发射. 每 K32 沿 N 切 4 段, 沿 K 做 2 步, 共 8 条 WGMMA.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
 | Grid / Block | 156x1x1 / 128x1x1 | 寄存器/线程 | 144 |
 | CTA Tile | 64x256x32 | SMEM/CTA | 93 KiB, 另有驱动保留 1 KiB |
-| [源码 Warp Tile](../../src/intermediate/stream_k.cu#L10) | 64x64x32 | 实测 Occupancy | 12.496% |
-| [单条 WGMMA](../../src/intermediate/stream_k.cu#L31) | 64x64x16 | Warpgroup Tile | 64x256x32 |
+| [源码 Warp Tile](../../src/intermediate/stream_k.cu#L12) | 64x64x32 | 实测 Occupancy | 12.496% |
+| [单条 WGMMA](../../src/intermediate/stream_k.cu#L33) | 64x64x16 | Warpgroup Tile | 64x256x32 |
 | Pipeline Stages | 3 | 计算路径 | HGMMA FP16 |
 
 耗时取正逆序共 14 个批均值的合并中位数. 节时 G 为两序各自按中位数计算的节时率均值. 耗时占比为 1 - G, 加速比为 1 / (1 - G).
@@ -46,19 +46,19 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/stream_k.cu#L114)相对基线 [wgmma_persistent](../../src/intermediate/wgmma_persistent.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/stream_k.cu#L116)相对基线 [wgmma_persistent](../../src/intermediate/wgmma_persistent.cu) 的差分节选.
 
 ```diff
-@@ -82,2 +113,3 @@
+@@ -84,2 +115,3 @@
 -    for (unsigned tile = blockIdx.x; tile < (4096 / BM) * (8192 / BN); tile += gridDim.x) {
 +    while (scheduler.next()) {
 +        unsigned tile = scheduler.tile, first = scheduler.first, iters = scheduler.count;
-@@ -154,0 +187,8 @@
+@@ -156,0 +189,8 @@
 +                do { LD_ACQUIRE_GPU(state, lock); } while (state > (scheduler.rank ? -1 : 0));
-@@ -183 +223,6 @@
+@@ -185 +225,6 @@
 +            if (scheduler.rank == 0) *dest = val;
 +                    atomicAdd(reinterpret_cast<half2 *>(dest) + j, reinterpret_cast<half2 *>(&val)[j]);
-@@ -185,0 +231,5 @@
+@@ -187,0 +233,5 @@
 +            if (scheduler.rank == 0) __stcg(lock, 1 - int(scheduler.parts));
 +            else atomicAdd(lock, 1);
 ```
@@ -82,7 +82,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 主循环结束后 A/B 槽可以让给写回, 但寄存器或网格大小也可能限制驻留率.
 
-**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L15), 让写回区复用主循环存储. 必须确保所有异步读取已完成, 核对冲突和同步等待.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L17), 让写回区复用主循环存储. 必须确保所有异步读取已完成, 核对冲突和同步等待.
 
 基线 `stream_k` / A `c04_reuse`
 
@@ -99,7 +99,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 恢复按列连续的 K 数据能简化部分上游布局, 但同一 warp 的相邻列会跨大步长取数.
 
-**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L138), 改回列号优先的地址, 同时调整计时外 pack_b. 检查全局读扇区和长依赖, 不把预排耗时计入收益.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L140), 改回列号优先的地址, 同时调整计时外 pack_b. 检查全局读扇区和长依赖, 不把预排耗时计入收益.
 
 基线 `stream_k` / B `c05_no_flat`
 
@@ -116,7 +116,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** Stream-K 分片长度不同, 展开后的尾段可能有额外控制成本. 关闭展开则需要动态选择阶段.
 
-**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L12), 将消费端展开系数改回 1, 观察指令数和寄存器是否反而增加.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L14), 将消费端展开系数改回 1, 观察指令数和寄存器是否反而增加.
 
 基线 `stream_k` / C `c06_no_unroll`
 
@@ -133,7 +133,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 跨 K 块的地址增量固定, 滚动指针可能减少整数运算, 但会引入跨迭代依赖.
 
-**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L138), 在每段开头计算基址, 每步按 K32 递增, 分片起点重新定位. 检查 ALU 活跃度和寄存器成本.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L140), 在每段开头计算基址, 每步按 K32 递增, 分片起点重新定位. 检查 ALU 活跃度和寄存器成本.
 
 基线 `stream_k` / D `c07_advance`
 
@@ -150,7 +150,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 置换列可能让相邻线程落入不同 bank, 代价是写回和列缩放也要匹配相同映射.
 
-**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L136), 开启 B 列置换并补齐逆映射. 对照共享冲突以及地址计算增加的指令与寄存器.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L138), 开启 B 列置换并补齐逆映射. 对照共享冲突以及地址计算增加的指令与寄存器.
 
 基线 `stream_k` / E `c08_permute`
 
@@ -167,7 +167,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 把复用 B 的 M 向块安排得更近有助于缓存复用, 但 HGMMA 已接近峰值, 未必缩短整核耗时.
 
-**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L115), 把分组从 1 改成 36, 保持 Stream-K. 除 L2 外还要看尾部负载是否恶化.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L117), 把分组从 1 改成 36, 保持 Stream-K. 除 L2 外还要看尾部负载是否恶化.
 
 基线 `stream_k` / F `c09_raster`
 

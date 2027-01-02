@@ -3,6 +3,8 @@
 // 思路来源: Humming 2c3631b (Apache-2.0), extracted dense specialization. Driver adapted from SM80 (GPL-3.0).
 // nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a h05a_prefetch_a.cu -lcublas -lcuda -o bench && ./bench
 // Dense FP16 specialization. K32 stages, 16-byte vector copies.
+#include "../../../benchmark.hpp"
+#include "../../../packed.hpp"
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cuda.h>
@@ -88,7 +90,7 @@ struct Accumulator {
 // Tensor Map 对应 mapA=A.
 // block(128,1,1) = 4 warps, 每 CTA 64x256x32, grid(156,1,1). 常驻 CTA 轮流取完整块.
 // threadIdx.x 0..127 为 1 个计算 warpgroup, 每组 4 warps 算 64x256, 每线程 128 个 FP16 累加值.
-// gemm_fp16_h05a_prefetch_a<<<Grid, Threads, Smem>>>(mapA, packed, c, scale, locks);
+// gemm_fp16_h05a_prefetch_a<<<Grid, Threads, Smem>>>(ws.mapA, ws.packed, c, ws.scale, ws.locks);
 __global__ __launch_bounds__(Threads, 2)
 void gemm_fp16_h05a_prefetch_a(const __grid_constant__ CUtensorMap mapA,
              const half *B,
@@ -205,8 +207,11 @@ void gemm_fp16_h05a_prefetch_a(const __grid_constant__ CUtensorMap mapA,
         __syncthreads();
     }
 }
-#define FP16_KERNEL gemm_fp16_h05a_prefetch_a
-#define FP16_FLAT_B
-#define FP16_TMA_A
-#define FP16_PACKED_ARGS mapA, packed, c, scale, locks
-#include "../../../benchmark.hpp"
+
+int main(int argc, char **argv) {
+    PackedWorkspace<BLayout::K8, BM, BN, WN, Maps::A> ws{};
+    configure_smem(gemm_fp16_h05a_prefetch_a, Smem);
+    return benchmark(argc, argv, [&ws](auto a, auto b, auto c) {
+        gemm_fp16_h05a_prefetch_a<<<Grid, Threads, Smem>>>(ws.mapA, ws.packed, c, ws.scale, ws.locks);
+    }, Stages, Smem, ws);
+}

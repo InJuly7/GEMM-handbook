@@ -35,7 +35,8 @@ extern "C" void inputs(half *a, half *b, int exact) { init_inputs(a, b, exact); 
 extern "C" void reference(half *a, half *b, float *ref) { reference_gemm(a, b, ref, M, N, K); }
 extern "C" void project(half *a, half *b, half *c) {
 #if defined(REGISTER_REUSE)
-    launch(a, b, c);
+    dim3 grid(Stripe / BN, M / BM, N / Stripe);
+    gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 #elif defined(FLAT_WEIGHT) || defined(PERSISTENT)
     // clang-format off
     selected<<<repeat_tiles ? 156 : 2048, 256, Smem>>>(a, b, c, M, N, K);

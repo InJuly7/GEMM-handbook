@@ -3,6 +3,7 @@
 // 思路来源: LeetCUDA 8cf84d6 · hgemm_mma_stage_swizzle.cu · SM90a · CUDA 12.8
 // nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a l15_cg_b.cu -lcublas -o bench && ./bench
 
+#include "../../../benchmark.hpp"
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include <stdint.h>
@@ -100,5 +101,14 @@ __global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const ha
 constexpr int Stages = 1, BM = 128, BN = 128, TileK = 32;
 constexpr bool BlockSwizzle = false;
 constexpr int BPad = 8;
-#define FP16_KERNEL gemm
-#include "../../../benchmark.hpp"
+constexpr int Smem = Stages * TileK * (BM + BN + BPad) * sizeof(half);
+constexpr int Stripe = BlockSwizzle ? 2048 : N;
+static_assert(M % BM == 0 && N % Stripe == 0 && Stripe % BN == 0 && K % TileK == 0 && K / TileK >= Stages - 1);
+
+int main(int argc, char **argv) {
+    if (Smem > 49152) configure_smem(gemm, Smem);
+    return benchmark(argc, argv, [](auto a, auto b, auto c) {
+        dim3 grid(Stripe / BN, M / BM, N / Stripe);
+        gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
+    }, Stages, Smem);
+}

@@ -2,7 +2,7 @@
 
 **A 单独使用 cp.async.ca，提交并等待后才能全 CTA 读取**
 
-[路线表](README.md) · [本版代码](../../src/controls/q03_async_a.cu#L50) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L241) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/controls/q03_async_a.cu#L51) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L241) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 7.0712 ms，77.75 TFLOP/s。
 
@@ -87,6 +87,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet gemm/fp16/experiments/src/controls/q03_async_a.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet/q03_async_a.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `c157b26bffead3db45454de9be0e3d83d7d1911fe59b8d8270281160e40f1a38`。
+源码 SHA-256 为 `5a226a2117f3d5a1b410ebc7d461846e7c737183d4a0efa8ba31c1b98024700d`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `76baec095385d0947e6df37cd56f76eb800cb1b792a5783292bbf9b25a6ae0e9`。

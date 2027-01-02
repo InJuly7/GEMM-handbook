@@ -2,7 +2,7 @@
 
 **复用已失效的 A 寄存器存放收集结果**
 
-[路线表](README.md) · [本版代码](../../src/restore/l28_reuse.cu#L125) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L564) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l28_reuse.cu#L126) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L564) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 6.1237 ms，89.78 TFLOP/s。
 
@@ -17,7 +17,7 @@
 
 **本版指标**　LDGSTS 绕 L1 M 为 16.777，长依赖 PC % 为 0.195。同批参照 [l_ref](l_ref.md) 分别为 16.777 和 0.149。
 
-**改哪里**　[只改这一项](../../src/restore/l29_copy_order.cu#L48)。依照原版 A0、A1、B0、B1 的发射顺序，比较两路请求的等待。
+**改哪里**　[只改这一项](../../src/restore/l29_copy_order.cu#L49)。依照原版 A0、A1、B0、B1 的发射顺序，比较两路请求的等待。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -95,6 +95,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l28_reuse.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l28_reuse.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `91a64e4e8453fccd7d1de0fbcd7b45510c280639f0400fc9d37ab5da3e5f4f73`。
+源码 SHA-256 为 `89f1b3458503e34dd1808cac400711e1d53fa2c382c192e952c2eb3c108a451d`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `c8a2eaa0706a3b38ad8d59285127dd9ea1f40058463e60f94269c50a09cb23ee`。

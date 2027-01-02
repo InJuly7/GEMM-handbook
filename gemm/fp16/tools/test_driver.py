@@ -20,7 +20,7 @@ class SharedDriver(TestCase):
             with self.subTest(source=name):
                 self.assertTrue(row["sass"])
                 text = src.read_text()
-                self.assertNotIn("int main(", text)
+                self.assertEqual(text.count("int main("), int(src.suffix == ".cu"))
                 if "legacy" not in src.parts:
                     counts[0] += 1
                     driver.verify_layout(src)
@@ -32,6 +32,32 @@ class SharedDriver(TestCase):
                         self.assertIn(marker, prefix)
                     self.assertRegex(prefix, r"<<<|cudaLaunchCooperativeKernel")
         self.assertEqual(counts, [122, 34])
+
+    def test_local_launch_is_explicit_and_matches_the_notes(self):
+        src = driver.ROOT / "mainline/grid_312.cu"
+        text = src.read_text()
+        include = '#include "../benchmark.hpp"'
+        for invalid in (text.replace(include, "") + include,
+                        text.replace("        dim3 grid(312);", "        dim3 grid(156);"),
+                        text.replace("        gemm_fp16_grid_312<<<", "        other<<<"),
+                        text.replace("int main(", "int start(")):
+            with patch.object(Path, "read_text", return_value=invalid), self.assertRaises(ValueError):
+                driver.verify_layout(src)
+
+    def test_legacy_launchers(self):
+        legacy = driver.ROOT / "experiments/src/legacy"
+        for name in ("benchmark.hpp", "packed.hpp", "experiments/src/legacy/cooperative.hpp"):
+            text = (driver.ROOT / name).read_text()
+            self.assertNotIn("int main(", text)
+            self.assertNotIn("cudaLaunchCooperativeKernel(", text)
+            self.assertNotIn("FP16_KERNEL", text)
+        shared = (legacy / "shared/main.cu").read_text()
+        self.assertIn("gemm<<<grid, 256, Smem>>>", shared.split("int main(")[1])
+        for src in (legacy / "standalone").glob("*.cu"):
+            before, main = src.read_text().split("int main(")
+            self.assertIn('#include "../cooperative.hpp"', before.split("__global__")[0])
+            self.assertIn("benchmark<Blocks, LockCount>", main)
+            self.assertIn("cudaLaunchCooperativeKernel((void *)gemm, Blocks, 256, args)", main)
 
     def test_capture_includes_exact_dependencies(self):
         for rel in ("mainline/grid_312.cu", "experiments/src/restore/h12_stream.cu"):
@@ -61,6 +87,7 @@ class SharedDriver(TestCase):
                 src = materialize(Path(key).stem, out)
                 self.assertEqual(driver.digest(src), row["source"])
                 self.assertIn('#include "../benchmark.hpp"', src.read_text())
+                self.assertIn("return benchmark(argc, argv,", src.read_text())
             self.assertFalse((out / "packed.hpp").exists())
             name = driver.ROOT / "experiments/src/intermediate/mma_prepacked.cu"
             self.assertEqual(driver.digest(materialize(str(name), out)), driver.digest(name))

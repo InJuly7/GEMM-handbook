@@ -3,6 +3,8 @@
 // 思路来源: Humming 2c3631b (Apache-2.0), extracted dense specialization. Driver adapted from SM80 (GPL-3.0).
 // nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a s03_raster.cu -lcublas -o bench && ./bench
 // Dense FP16 specialization. K32 stages, 16-byte vector copies.
+#include "../../../benchmark.hpp"
+#include "../../../packed.hpp"
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cstdint>
@@ -104,7 +106,7 @@ struct Accumulator {
 // 计时前预排 B 为 packed[K/8,N,8] FP16. scale[N] 为 FP16 单位列系数, locks[65536] 为 int32 分片计数器.
 // block(256,1,1) = 8 warps, 每 CTA 128x128x32, grid(156,1,1). 末轮按 K 分片归约.
 // threadIdx.x 0..255 为 2 个计算 warpgroup, 每组 4 warps 算 64x128, 每线程 64 个 FP16 累加值.
-// gemm_fp16_s03_raster<<<Grid, Threads, Smem>>>(a, packed, c, scale, locks);
+// gemm_fp16_s03_raster<<<Grid, Threads, Smem>>>(a, ws.packed, c, ws.scale, ws.locks);
 __global__ __launch_bounds__(Threads, 2)
 void gemm_fp16_s03_raster(const half *A, const half *B, half *C, const half *scale, int *locks) {
     extern __shared__ int4 smem[];
@@ -243,7 +245,11 @@ void gemm_fp16_s03_raster(const half *A, const half *B, half *C, const half *sca
         }
     }
 }
-#define FP16_KERNEL gemm_fp16_s03_raster
-#define FP16_FLAT_B
-#define FP16_PACKED_ARGS a, packed, c, scale, locks
-#include "../../../benchmark.hpp"
+
+int main(int argc, char **argv) {
+    PackedWorkspace<BLayout::K8, BM, BN, WN> ws{};
+    configure_smem(gemm_fp16_s03_raster, Smem);
+    return benchmark(argc, argv, [&ws](auto a, auto b, auto c) {
+        gemm_fp16_s03_raster<<<Grid, Threads, Smem>>>(a, ws.packed, c, ws.scale, ws.locks);
+    }, Stages, Smem, ws);
+}

@@ -2,7 +2,7 @@
 
 **A 增加 L2 128 B 提示**
 
-[路线表](README.md) · [本版代码](../../src/restore/l16_hint_a.cu#L51) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L37) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l16_hint_a.cu#L52) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L37) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 6.4123 ms，85.73 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　DRAM 读 GB 为 3.599，L2 命中 % 为 62.498。同批参照 [l_ref](l_ref.md) 分别为 1.292 和 87.508。
 
-**改哪里**　[只改这一项](../../src/restore/l17_hint_b.cu#L52)。B 也加同宽提示，核对 DRAM 读取与 L2 命中。
+**改哪里**　[只改这一项](../../src/restore/l17_hint_b.cu#L53)。B 也加同宽提示，核对 DRAM 读取与 L2 命中。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l16_hint_a.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l16_hint_a.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `42b6e985a173d56ea68d81d630562f2bc23d4673ec078b3d37f2c91961624905`。
+源码 SHA-256 为 `f7d704ccbc54e197f8f1567b56c45dcdd701c464695ff2463afcfc847cb660bb`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `593d21d3abc89d62da0e7428c2ec36395e6979cb6bafab94316667ce6a0b3d41`。

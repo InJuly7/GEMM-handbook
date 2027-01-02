@@ -3,6 +3,7 @@
 // 思路来源: LeetCUDA 8cf84d6, SM90a FP16, WGMMA SS using native row-major inputs.
 // nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a wgmma_panel.cu -lcublas -o bench && ./bench
 
+#include "../benchmark.hpp"
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include <stdint.h>
@@ -112,5 +113,14 @@ __global__ void __launch_bounds__(256) gemm_fp16_wgmma_panel(const half *__restr
 constexpr int Stages = 2, BM = 128, BN = 128, TileK = 32;
 constexpr bool BlockSwizzle = false;
 constexpr int BPad = 0;
-#define FP16_KERNEL gemm_fp16_wgmma_panel
-#include "../benchmark.hpp"
+constexpr int Smem = Stages * TileK * (BM + BN + BPad) * sizeof(half);
+constexpr int Stripe = BlockSwizzle ? 2048 : N;
+static_assert(M % BM == 0 && N % Stripe == 0 && Stripe % BN == 0 && K % TileK == 0 && K / TileK >= Stages - 1);
+
+int main(int argc, char **argv) {
+    if (Smem > 49152) configure_smem(gemm_fp16_wgmma_panel, Smem);
+    return benchmark(argc, argv, [](auto a, auto b, auto c) {
+        dim3 grid(Stripe / BN, M / BM, N / Stripe);
+        gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
+    }, Stages, Smem);
+}

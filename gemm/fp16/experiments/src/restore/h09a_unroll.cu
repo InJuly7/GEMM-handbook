@@ -3,6 +3,8 @@
 // 思路来源: Humming 2c3631b (Apache-2.0), extracted dense specialization. Driver adapted from SM80 (GPL-3.0).
 // nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a h09a_unroll.cu -lcublas -lcuda -o bench && ./bench
 // Dense FP16 specialization. K32 stages, 16-byte vector copies.
+#include "../../../benchmark.hpp"
+#include "../../../packed.hpp"
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cuda.h>
@@ -102,7 +104,7 @@ struct Accumulator {
 // block(256,1,1) = 8 warps, 每 CTA 64x256x32, grid(156,1,1). 常驻 CTA 轮流取完整块.
 // threadIdx.x 0..127 为 1 个计算 warpgroup, 每组 4 warps 算 64x256, 每线程 128 个 FP16 累加值.
 // threadIdx.x 128..255 为搬运组, 由线程 128 发起 TMA, 与计算组通过 mbarrier 交接.
-// gemm_fp16_h09a_unroll<<<Grid, Threads, Smem>>>(mapA, mapB, mapC, mapS, locks);
+// gemm_fp16_h09a_unroll<<<Grid, Threads, Smem>>>(ws.mapA, ws.mapB, ws.mapC, ws.mapS, ws.locks);
 __global__ __launch_bounds__(Threads, 2)
 void gemm_fp16_h09a_unroll(const __grid_constant__ CUtensorMap mapA,
              const __grid_constant__ CUtensorMap mapB,
@@ -229,11 +231,11 @@ void gemm_fp16_h09a_unroll(const __grid_constant__ CUtensorMap mapA,
     }
 
 }
-#define FP16_KERNEL gemm_fp16_h09a_unroll
-#define FP16_FLAT_B
-#define FP16_TMA_A
-#define FP16_TMA_B
-#define FP16_TMA_SCALE
-#define FP16_TMA_C
-#define FP16_PACKED_ARGS mapA, mapB, mapC, mapS, locks
-#include "../../../benchmark.hpp"
+
+int main(int argc, char **argv) {
+    PackedWorkspace<BLayout::K8, BM, BN, WN, Maps::ABScaleC> ws{};
+    configure_smem(gemm_fp16_h09a_unroll, Smem);
+    return benchmark(argc, argv, [&ws](auto a, auto b, auto c) {
+        gemm_fp16_h09a_unroll<<<Grid, Threads, Smem>>>(ws.mapA, ws.mapB, ws.mapC, ws.mapS, ws.locks);
+    }, Stages, Smem, ws);
+}

@@ -7,21 +7,21 @@
 +// block_b | mainline=16_next_a | baseline=p15_next_a | direction=layout-transform | change=B 改为 8x8 交错块
 +// 思路来源: LeetCUDA 8cf84d6, FP16 sm_90a.
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a block_b.cu -lcublas -o bench && ./bench
-@@ -39 +39,4 @@
+@@ -40 +40,4 @@
 -    constexpr int LDB = 136;
 +    // B is stored in 8x8 blocks, without a swizzle.
 +    auto offset_b = [](int k, int n) {
 +        return (k / 8) * 1024 + (n / 8) * 64 + (k % 8) * 8;
 +    };
-@@ -47 +50 @@
+@@ -48 +51 @@
 -            half *bd = sb + (p * STAGES * 16 + stage * 16 + bk) * LDB + bn;
 +            half *bd = sb + (p * STAGES + stage) * 2048 + offset_b(bk, bn);
-@@ -68 +71 @@
+@@ -69 +72 @@
 -        const half *bp = sb + (p * STAGES + stage) * 16 * LDB;
 +        const half *bp = sb + (p * STAGES + stage) * 2048;
-@@ -72 +75 @@
+@@ -73 +76 @@
 -            uint32_t addr = __cvta_generic_to_shared(bp + (lane % 16) * LDB + wn + j * 8);
 +            uint32_t addr = __cvta_generic_to_shared(bp + offset_b(lane % 16, wn + j * 8));
-@@ -127 +130 @@
+@@ -128 +131 @@
 -constexpr int BPad = 8;
 +constexpr int BPad = 0;

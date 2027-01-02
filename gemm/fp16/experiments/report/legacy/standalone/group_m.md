@@ -4,22 +4,22 @@
 
 ## 建议的优化方向 · 先检验等待能否重叠，保留当前最快的稳定主线
 
-**本版指标**　barrier 占 87.55%，但 HGMMA 已达 98.54%。按指令看，[第二次 CTA 屏障](../../../src/legacy/standalone/group_m.cu#L120)占可定位样本的 37.8%。[第二组 finish](../../../src/legacy/standalone/group_m.cu#L118)排在 cp.async 等待之前，两次等待可能串行。大量样本也可能只是计算仍在进行。
+**本版指标**　barrier 占 87.55%，但 HGMMA 已达 98.54%。按指令看，[第二次 CTA 屏障](../../../src/legacy/standalone/group_m.cu#L119)占可定位样本的 37.8%。[第二组 finish](../../../src/legacy/standalone/group_m.cu#L117)排在 cp.async 等待之前，两次等待可能串行。大量样本也可能只是计算仍在进行。
 
-**改哪里**　在 [split_wait](../../../src/legacy/standalone/split_wait.cu#L118) 只把第二组 finish 移到下一块拷贝等待和 CTA 同步之后，仍在旧槽复用前等完。固定 M 分组、尾波与写回，先验证等待是否真的缩短。
+**改哪里**　在 [split_wait](../../../src/legacy/standalone/split_wait.cu#L117) 只把第二组 finish 移到下一块拷贝等待和 CTA 同步之后，仍在旧槽复用前等完。固定 M 分组、尾波与写回，先验证等待是否真的缩短。
 
 **验证标准**　若有重叠收益，HGMMA 应提高，且两组输入正逆序都要快过噪声。若热点仅从一条屏障转到另一条，保留原顺序。按当前峰值余量判断，潜力很小。
 
 **实验回看**　split_wait 的第二处 CTA 屏障样本升到 62.0%，HGMMA 仅到 98.55%，随机两轮分别快 0.028% 和慢 0.022%。没有稳定收益，保留 group_m。
 
-**待验证**　下一项未测实验建议只改 [M 分组大小](../../../src/legacy/standalone/group_m.cu#L212)。当前每组 8 个 M 块时，L2 仍有 15.82% 未命中，可试每组 4、8、16 个 M 块。要求 DRAM 读低于 0.830 GB、极差保持在 1% 内，再看是否稳定快于 3.92246 ms。潜力小，置信度低。
+**待验证**　下一项未测实验建议只改 [M 分组大小](../../../src/legacy/standalone/group_m.cu#L211)。当前每组 8 个 M 块时，L2 仍有 15.82% 未命中，可试每组 4、8、16 个 M 块。要求 DRAM 读低于 0.830 GB、极差保持在 1% 内，再看是否稳定快于 3.92246 ms。潜力小，置信度低。
 
 ### 其他对照实验的设计依据
 
 | 直接父版 → 对照 | 为什么测、预期改变什么 | 实测与判断 |
 | --- | --- | --- |
-| split_wait → [permute_b](../../../src/legacy/standalone/permute_b.cu#L32) | 可发射 warp 从 0.262 降到 0.213。试改共享 B 列顺序与写回逆映射，检查发射能否回升。现有计数不能把下降归因于 B。 | 可发射 warp 为 0.209，HGMMA 98.53%。整数输入未加速，仅保留作原版布局对照。 |
-| permute_b → [warpgroup_store](../../../src/legacy/standalone/warpgroup_store.cu#L143) | barrier 达 89.18%，但写回处单个屏障的等待占比不足 0.1%。用 128 线程屏障和独立归约计数检验缩小同步范围是否值得。 | 寄存器 117 → 106，写扇区却从 2.097 M 增至 2.899 M，整核略慢。主要等待仍在内循环。 |
+| split_wait → [permute_b](../../../src/legacy/standalone/permute_b.cu#L31) | 可发射 warp 从 0.262 降到 0.213。试改共享 B 列顺序与写回逆映射，检查发射能否回升。现有计数不能把下降归因于 B。 | 可发射 warp 为 0.209，HGMMA 98.53%。整数输入未加速，仅保留作原版布局对照。 |
+| permute_b → [warpgroup_store](../../../src/legacy/standalone/warpgroup_store.cu#L142) | barrier 达 89.18%，但写回处单个屏障的等待占比不足 0.1%。用 128 线程屏障和独立归约计数检验缩小同步范围是否值得。 | 寄存器 117 → 106，写扇区却从 2.097 M 增至 2.899 M，整核略慢。主要等待仍在内循环。 |
 
 ## 本版改动与证据
 
@@ -29,9 +29,9 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、C 行主序，B 预排为 [K/8,N,8]，单位缩放，不计重排。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3304%（限 2%）。
 
-[tile 映射](../../../src/legacy/standalone/group_m.cu#L212)让 id 的低 3 位先走 M，每 8 个 id 再推进 N。连续 CTA 可复用同一列 B 的 K 面板。全局读请求仍约 17.06 M，L2 命中 71.30% → 84.18%，DRAM 读 1.877 → 0.830 GB。
+[tile 映射](../../../src/legacy/standalone/group_m.cu#L211)让 id 的低 3 位先走 M，每 8 个 id 再推进 N。连续 CTA 可复用同一列 B 的 K 面板。全局读请求仍约 17.06 M，L2 命中 71.30% → 84.18%，DRAM 读 1.877 → 0.830 GB。
 
-[归约索引](../../../src/legacy/standalone/group_m.cu#L218)仍按逻辑 id 计算，原子扇区和 SM 活跃极差基本不变。正逆两轮随机降幅 0.642% 和 0.255%，同版噪声 0.028%。这是独立主线终点。
+[归约索引](../../../src/legacy/standalone/group_m.cu#L217)仍按逻辑 id 计算，原子扇区和 SM 活跃极差基本不变。正逆两轮随机降幅 0.642% 和 0.255%，同版噪声 0.028%。这是独立主线终点。
 
 热点行 `group_m.cu:106` 占可定位样本的 48.3%，其中 `barrier` 有 127,295 个样本。按指令看，`group_m.cu:126` 的 `BAR.SYNC.DEFER_BLOCKING` 占可定位样本的 37.8%。
 

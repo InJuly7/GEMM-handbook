@@ -4,7 +4,7 @@
 
 **独立测试报告**　[MMA](mma.md) → [WGMMA](wgmma.md) → [Stream-K](stream_k.md) → [M 分组和三个对照](group_m.md)。各页使用补采的 39 passes 数据，原有 3 passes 结果保留在下文。[采样差异与复现](../reports.md#reproduce)
 
-**主线只读 4 个文件**　[mma.cu](../../../src/legacy/standalone/mma.cu#L95) → [wgmma.cu](../../../src/legacy/standalone/wgmma.cu#L61) → [stream_k.cu](../../../src/legacy/standalone/stream_k.cu#L201) → [group_m.cu](../../../src/legacy/standalone/group_m.cu#L201)。每个文件都可单独复制、编译、运行，依赖 CUDA 12.8 和 cuBLAS。先读 `gemm` 的分工，再看 `accumulate` 的三级流水。文件后半段为独立测试。
+**主线只读 4 个文件**　[mma.cu](../../../src/legacy/standalone/mma.cu#L94) → [wgmma.cu](../../../src/legacy/standalone/wgmma.cu#L60) → [stream_k.cu](../../../src/legacy/standalone/stream_k.cu#L200) → [group_m.cu](../../../src/legacy/standalone/group_m.cu#L200)。每个文件都可单独复制、编译、运行，依赖 CUDA 12.8 和 cuBLAS。先读 `gemm` 的分工，再看 `accumulate` 的三级流水。文件后半段为独立测试。
 
 H20-3e，M × N × K = 4096 × 8192 × 8192，FP16 输入、累加、输出。预排 B 时，主线从 **6.19525 降到 3.92246 ms**，加速 **1.579×**，达到 **140.16 TFLOP/s**。上轮 Humming 最快配置本次重测为 **3.90994 ms**，主线比它多用 0.32% 时间。
 
@@ -14,27 +14,27 @@ H20-3e，M × N × K = 4096 × 8192 × 8192，FP16 输入、累加、输出。�
 
 | 文件 | 直接父版 | 本步策略 | 整数 ms | 倍速 | 随机 ms | 倍速 | 距原版 | 稳定加速 |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| [mma](../../../src/legacy/standalone/mma.cu#L50) | — | 预排权重的 MMA 起点 | 6.19611 | — | 6.19525 | — | +58.45% | 基线 |
-| [wgmma](../../../src/legacy/standalone/wgmma.cu#L61) | mma | [tensor-core-dispatch](../../../../../../third-party/kernel-opt-handbook/kernels/architecture/tensor_core_dispatch.cu) | 4.15698 | 1.49053× | 4.17550 | 1.48371× | +6.79% | [通过](../../../../../../codex-output/humming-cuda/final/edges/mma-wgmma.txt) |
-| [stream_k](../../../src/legacy/standalone/stream_k.cu#L201) | wgmma | [work-partition](../../../../../../third-party/kernel-opt-handbook/kernels/parallel/work_partition.cu) | 3.91114 | 1.06286× | 3.93270 | 1.06174× | +0.58% | [通过](../../../../../../codex-output/humming-cuda/final/edges/wgmma-stream_k.txt) |
-| [group_m](../../../src/legacy/standalone/group_m.cu#L201) | stream_k | [block-swizzle](../../../../../../third-party/kernel-opt-handbook/kernels/memory/block_swizzle.cu) | 3.90226 | 1.00228× | **3.92246** | 1.00261× | +0.32% | [通过](../../../../../../codex-output/humming-cuda/final/edges/stream_k-group_m.txt) |
-| [split_wait](../../../src/legacy/standalone/split_wait.cu#L105) | group_m | [wgmma-async-overlap](../../../../../../third-party/kernel-opt-handbook/kernels/architecture/wgmma_async_overlap.cu) | 3.90197 | 1.00007× | 3.92290 | 0.99989× | +0.33% | [对照](../../../../../../codex-output/humming-cuda/final/edges/group_m-split_wait.txt) |
-| [permute_b](../../../src/legacy/standalone/permute_b.cu#L34) | split_wait | [layout-transform](../../../../../../third-party/kernel-opt-handbook/kernels/memory/layout_transform.cu) | 3.90206 | 0.99998× | 3.92173 | 1.00030× | +0.30% | [对照](../../../../../../codex-output/humming-cuda/final/edges/split_wait-permute_b.txt) |
-| [warpgroup_store](../../../src/legacy/standalone/warpgroup_store.cu#L141) | permute_b | [selective-synchronization](../../../../../../third-party/kernel-opt-handbook/kernels/pipeline/selective_synchronization.cu) | 3.90342 | 0.99965× | 3.92468 | 0.99925× | +0.38% | [对照](../../../../../../codex-output/humming-cuda/final/edges/permute_b-warpgroup_store.txt) |
+| [mma](../../../src/legacy/standalone/mma.cu#L49) | — | 预排权重的 MMA 起点 | 6.19611 | — | 6.19525 | — | +58.45% | 基线 |
+| [wgmma](../../../src/legacy/standalone/wgmma.cu#L60) | mma | [tensor-core-dispatch](../../../../../../third-party/kernel-opt-handbook/kernels/architecture/tensor_core_dispatch.cu) | 4.15698 | 1.49053× | 4.17550 | 1.48371× | +6.79% | [通过](../../../../../../codex-output/humming-cuda/final/edges/mma-wgmma.txt) |
+| [stream_k](../../../src/legacy/standalone/stream_k.cu#L200) | wgmma | [work-partition](../../../../../../third-party/kernel-opt-handbook/kernels/parallel/work_partition.cu) | 3.91114 | 1.06286× | 3.93270 | 1.06174× | +0.58% | [通过](../../../../../../codex-output/humming-cuda/final/edges/wgmma-stream_k.txt) |
+| [group_m](../../../src/legacy/standalone/group_m.cu#L200) | stream_k | [block-swizzle](../../../../../../third-party/kernel-opt-handbook/kernels/memory/block_swizzle.cu) | 3.90226 | 1.00228× | **3.92246** | 1.00261× | +0.32% | [通过](../../../../../../codex-output/humming-cuda/final/edges/stream_k-group_m.txt) |
+| [split_wait](../../../src/legacy/standalone/split_wait.cu#L104) | group_m | [wgmma-async-overlap](../../../../../../third-party/kernel-opt-handbook/kernels/architecture/wgmma_async_overlap.cu) | 3.90197 | 1.00007× | 3.92290 | 0.99989× | +0.33% | [对照](../../../../../../codex-output/humming-cuda/final/edges/group_m-split_wait.txt) |
+| [permute_b](../../../src/legacy/standalone/permute_b.cu#L33) | split_wait | [layout-transform](../../../../../../third-party/kernel-opt-handbook/kernels/memory/layout_transform.cu) | 3.90206 | 0.99998× | 3.92173 | 1.00030× | +0.30% | [对照](../../../../../../codex-output/humming-cuda/final/edges/split_wait-permute_b.txt) |
+| [warpgroup_store](../../../src/legacy/standalone/warpgroup_store.cu#L140) | permute_b | [selective-synchronization](../../../../../../third-party/kernel-opt-handbook/kernels/pipeline/selective_synchronization.cu) | 3.90342 | 0.99965× | 3.92468 | 0.99925× | +0.38% | [对照](../../../../../../codex-output/humming-cuda/final/edges/permute_b-warpgroup_store.txt) |
 
 **和上一章的衔接**　[LeetCUDA 末版 register_reuse](../../../src/legacy/shared/experiments/register_reuse.hpp) 本次重测为 6.19097 / 6.19302 ms（整数 / 随机）。保留 128×128×32 分块、64×32 的 warp 输出、双寄存器片段、三级异步拷贝和 FP16 MMA。进入 Humming 基线时一起对齐了 B 的物理布局、共享内存、常驻调度与带单位缩放的写回，这段只做衔接对照。Humming 框架内 [humming_mma](../../../../../../codex-output/humming-cuda/reference/src/humming_mma/config.json) 为 5.96261 / 5.96714 ms，独立 MMA 随机耗时高 3.82%。
 
 ## 为什么前三步有效
 
 1. **[WGMMA](../../../../../../third-party/humming/humming/include/humming/mma/wgmma.cuh#L129)**　原先每个 warp 用 `ldmatrix` 取 A、B 再计算。现在每 128 个线程通过共享内存描述符直接读取 A、B，算 64×128。每个 K=16 片段发两条 m64n64k16。片段归属和写回坐标随指令改变。SASS 从 HMMA.16816.F16 转为 HGMMA.64x64x16.F16，寄存器从 128 降到 96 个/线程。随机耗时下降 32.60%。
-2. **[Stream-K](../../../../../../third-party/humming/humming/include/humming/scheduler.cuh#L110)**　156 个 CTA 做完 13 轮整块后，余下 20 个 tile。把这 20×256 个 K 分块连续切分，每 CTA 至多领 33 个。一个 tile 的最后一段 K 先写 C，其他段等它发布后用 [half2 原子加](../../../src/legacy/standalone/stream_k.cu#L169)。归约与分工同时引入，缺少归约会覆盖部分和。各 SM 活跃周期极差除以最大值从 7.35% 降到 0.62%，随机耗时下降 5.81%。
+2. **[Stream-K](../../../../../../third-party/humming/humming/include/humming/scheduler.cuh#L110)**　156 个 CTA 做完 13 轮整块后，余下 20 个 tile。把这 20×256 个 K 分块连续切分，每 CTA 至多领 33 个。一个 tile 的最后一段 K 先写 C，其他段等它发布后用 [half2 原子加](../../../src/legacy/standalone/stream_k.cu#L168)。归约与分工同时引入，缺少归约会覆盖部分和。各 SM 活跃周期极差除以最大值从 7.35% 降到 0.62%，随机耗时下降 5.81%。
 3. **[M 向分组](../../../../../../third-party/humming/humming/include/humming/scheduler.cuh#L238)**　每组 8 个 M 块先使用同一列块的 B。L2 命中率从 70.90% 升到 81.75%，DRAM 读取从 1.877 降到 0.830 GB。此时 FP16 HGMMA 吞吐已达持续峰值的 98.43%，随机耗时只下降 0.26%。[另一轮结果](../../../../../../codex-output/humming-cuda/measured/edges/stream_k-group_m.txt)也通过，但接近同版波动。
 
-**还原原版时的三个对照**　[推迟第二组等待](../../../../../../third-party/humming/humming/include/humming/kernel/humming.cuh#L152)后随机输入胜负随顺序改变。[B 在共享内存中的列置换](../../../../../../third-party/humming/humming/include/humming/memory/g2s_loader/loader_b.cuh#L150)要求同步调整[写回逆映射](../../../src/legacy/standalone/permute_b.cu#L156)，小整数没有加速。[分组写回](../../../../../../third-party/humming/humming/include/humming/epilogue/gmem_writer.cuh#L121)让两个 warpgroup 各管 64 行，使用独立的命名屏障与归约计数器，换 tile 前仍要保护共享缓冲。两组输入均略慢。三个文件保留用于理解原版。
+**还原原版时的三个对照**　[推迟第二组等待](../../../../../../third-party/humming/humming/include/humming/kernel/humming.cuh#L152)后随机输入胜负随顺序改变。[B 在共享内存中的列置换](../../../../../../third-party/humming/humming/include/humming/memory/g2s_loader/loader_b.cuh#L150)要求同步调整[写回逆映射](../../../src/legacy/standalone/permute_b.cu#L155)，小整数没有加速。[分组写回](../../../../../../third-party/humming/humming/include/humming/epilogue/gmem_writer.cuh#L121)让两个 warpgroup 各管 64 行，使用独立的命名屏障与归约计数器，换 tile 前仍要保护共享缓冲。两组输入均略慢。三个文件保留用于理解原版。
 
 ## 单版运行
 
-从项目根目录执行以下命令。保留相邻的 [cooperative.hpp](../../../src/legacy/cooperative.hpp), 无需 Python、Humming 或 CUTLASS. 可加 `--profile` 只执行随机输入的 6 次协作启动.
+从项目根目录执行以下命令。各版 main 中的 Lambda 用 `cudaLaunchCooperativeKernel` 显式协作启动. 保留相邻的 [cooperative.hpp](../../../src/legacy/cooperative.hpp), 无需 Python、Humming 或 CUTLASS. 可加 `--profile` 只执行随机输入的 6 次协作启动.
 
 ```bash
 cd gemm/fp16/experiments/src/legacy/standalone

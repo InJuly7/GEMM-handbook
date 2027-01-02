@@ -37,7 +37,7 @@ bash gemm/fp16/tools/legacy/SM80/series.sh test tensor_core
 | `<阶段>/<实现名>.hpp` | 一个 CUDA kernel 函数 |
 | [instructions.hpp](../../../src/legacy/shared/instructions.hpp) | 公共 PTX 指令和 swizzle 等辅助函数 |
 | [launch.hpp](../../../src/legacy/shared/launch.hpp) | 按编译选项选择一个实现，设置模板参数、分块和共享内存大小 |
-| [main.cu](../../../src/legacy/shared/main.cu) | 选择实现并引入 [benchmark.hpp](../../../../benchmark.hpp) 完成初始化、启动、全量校验、预热与计时 |
+| [main.cu](../../../src/legacy/shared/main.cu) | 用 Lambda 启动所选实现, [benchmark.hpp](../../../../benchmark.hpp) 负责初始化、全量校验、预热与计时 |
 | [cublas.cu](../../../src/legacy/shared/cublas.cu) | 创建和释放 cuBLAS 句柄，计算 FP32 参考结果 |
 
 也可以在 SM80 目录直接编译。下面用 H20，A100 改用 `-arch=sm_80`。

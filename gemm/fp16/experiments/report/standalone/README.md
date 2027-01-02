@@ -10,7 +10,7 @@ nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a stream_k.cu -lcublas -o bench
 ./bench
 ```
 
-下文的单文件采样对应提取前版本. 提取后 54 个 GEMM 的指令编码与采样版一致, [迁移清单](../../../tools/driver_manifest.json)保留对应关系.
+下文的单文件采样对应提取前版本. 当前 54 个程序在各自的 main 中用 Lambda 显式启动, GEMM 指令编码与采样版一致, [迁移清单](../../../tools/driver_manifest.json)保留对应关系.
 
 入口名采用 `gemm_fp16_<文件名去掉 .cu>`。例如 `stream_k.cu` 的入口为 `gemm_fp16_stream_k`，可在 NCU 中按策略名查找。实验保留文件名前缀，便于区分不同阶段的同类策略。
 

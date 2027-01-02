@@ -6,7 +6,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = Path(__file__).with_name("driver_manifest.json")
-SIGNATURE = "2697daf4c4136cb0057ee4109fa5cf1fcbd4cb5f8c4f15001033540ef9d8ba19"
+SIGNATURE = "5aaf1c32d1696c98ca7f9616984f4a9624d89773a2c48fe5f965c8e56aaa9f16"
 
 
 def digest(path):
@@ -28,7 +28,7 @@ def dependencies(src):
     if "legacy" in src.parts and "standalone" in src.parts:
         return ["experiments/src/legacy/cooperative.hpp"]
     headers = ["benchmark.hpp"]
-    if "#define FP16_PACKED_ARGS " in src.read_text():
+    if '/packed.hpp"' in src.read_text():
         headers.append("packed.hpp")
     return headers
 
@@ -63,19 +63,33 @@ def verify_layout(src):
     text = src.read_text()
     includes = re.findall(r'^\s*#\s*include\b[ \t]*(.*)$', text, re.M)
     local = [h for h in includes if not re.fullmatch(r"<[\w.]+(?:/[\w.]+)*>", h)]
-    expected = "../benchmark.hpp" if src.parent.name == "mainline" else "../../../benchmark.hpp"
-    if (local != [f'"{expected}"'] or "int main(" in text or "void benchmark(" in text or
-            (src.parent / expected).resolve() != ROOT / "benchmark.hpp"):
+    prefix = "../" if src.parent.name == "mainline" else "../../../"
+    expected = ["benchmark.hpp"]
+    if "PackedWorkspace<" in text:
+        expected.append("packed.hpp")
+    if local != [f'"{prefix}{name}"' for name in expected] or any(
+            (src.parent / prefix / key).resolve() != ROOT / key for key in expected):
         raise ValueError(f"unexpected driver include in {src}")
-    entry = re.search(r"^#define FP16_KERNEL (\w+)$", text, re.M)
-    if not entry or text.count("__global__") != 1 or not re.search(
-            rf"^// {entry[1]}<<<[^\n]+;", text, re.M):
-        raise ValueError(f"missing GEMM or launch example: {src}")
-    intro = text.split("__global__", 1)[0]
+    intro, _, body = text.partition("__global__")
+    if (text.count("__global__") != 1 or text.count("int main(") != 1 or
+            "int main(" not in body or "FP16_KERNEL" in text or "FP16_PACKED_ARGS" in text
+            or any(f'"{prefix}{key}"' not in intro for key in expected)):
+        raise ValueError(f"expected top-level driver headers and local main: {src}")
+    main = body.split("int main(", 1)[1]
+    example = re.search(r"^// (\w+)(<<<.+;)$", intro, re.M)
+    launches = re.findall(r"^\s*(\w+)(<<<.+;)$", main, re.M)
+    if (not example or launches != [example.groups()] or
+            not re.search(r"return benchmark\(argc, argv, \[(?:&ws)?\]\(auto a, auto b, auto c\) \{", main)
+            or f"configure_smem({example[1]}, Smem);" not in main):
+        raise ValueError(f"missing or inconsistent lambda launch in {src}")
+    if "dim3 grid(" in main:
+        grid = re.search(r"^// (dim3 grid\(.+;)$", intro, re.M)
+        if not grid or grid[1] not in main:
+            raise ValueError(f"wrong launch grid: {src}")
     for key in ("M=4096, N=8192, K=8192", "A[M,K]", "B[K,N]", "C[M,N]", "FP16", "grid(", "block(", "warp"):
         if key not in intro:
             raise ValueError(f"missing {key} in GEMM launch notes: {src}")
-    return entry[1]
+    return example[1]
 
 
 def verified(src):

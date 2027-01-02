@@ -4,7 +4,7 @@
 
 NCU `ncuB/wgmma_panel.ncu-rep`, KDA 118/123. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` 为 1024 FLOP/SM/周期.
 
-当前 .cu SHA-256 `6605600188c2aa152f5c0b8760c47bf5a2efb09f690815323186211524583d84`, 提取前源码 SHA-256 `3983fb027226fba9095af37a98eba4e2dee6251fe58e53b2c48d27ac0e0fb59d`, 目标指令 SHA-256 `b4ee98746cd2d96fc782a29fcebcea76f02691972a2e13ec46f6d5f79f98121a`. HGMMA ×8、LDGDEPBAR ×4、LDGSTS ×16、STG ×32.
+当前 .cu SHA-256 `02c7aa3d65021d4291fbe216016738528bf3709025f4528839641b86748c32ed`, 提取前源码 SHA-256 `3983fb027226fba9095af37a98eba4e2dee6251fe58e53b2c48d27ac0e0fb59d`, 目标指令 SHA-256 `b4ee98746cd2d96fc782a29fcebcea76f02691972a2e13ec46f6d5f79f98121a`. HGMMA ×8、LDGDEPBAR ×4、LDGSTS ×16、STG ×32.
 
 ### next_a -> wgmma_panel
 

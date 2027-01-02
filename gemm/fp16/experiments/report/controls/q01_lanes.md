@@ -2,7 +2,7 @@
 
 **共享分块和向量加载后，单独重排 SIMT 的 B/C 列归属**
 
-[路线表](README.md) · [本版代码](../../src/controls/q01_lanes.cu#L46) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L209) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/controls/q01_lanes.cu#L47) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L209) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 19.7728 ms，27.80 TFLOP/s。
 
@@ -85,6 +85,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet gemm/fp16/experiments/src/controls/q01_lanes.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet/q01_lanes.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `5fdd56b59fdeb255063b79c7a8cc8a73aa6534a3ddbf60d0e0ffe96ab77491c6`。
+源码 SHA-256 为 `4e318a8c1ab8f4af2fd8f9887003bd74a0335ccb3c193fcccfef7f50bb485dc4`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `bf049ce123ea19e22e1a34f0c2dae97e9ce40bbee52e9b590abdb3f66f7ac976`。

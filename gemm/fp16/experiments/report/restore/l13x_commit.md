@@ -2,7 +2,7 @@
 
 **每 K16 提交一次，仍在 K32 末尾统一等待**
 
-[路线表](README.md) · [本版代码](../../src/restore/l13x_commit.cu#L52) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L264) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l13x_commit.cu#L53) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L264) · [测试口径](../../../README.md)
 
 **稳定加速**　随机输入 6.3457 ms，86.64 TFLOP/s。
 
@@ -82,6 +82,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l13x_commit.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l13x_commit.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `c11964643c4490ba6673ec305012ac9ed1fcc2d5d41cd60f5c4b4cf8ea287d06`。
+源码 SHA-256 为 `e62ae54f48fb599ff792415098f151dee9ad85c9d7bbff8e0e7e3204e8556fe8`。
 
 文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `ce7511b550a4a2a8cde1b9e1fe06cf83c820f47ab792069de239153a98ea26b4`。

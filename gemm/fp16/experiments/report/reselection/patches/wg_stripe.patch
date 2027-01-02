@@ -6,20 +6,23 @@
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a wgmma_panel.cu -lcublas -o bench && ./bench
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a wg_stripe.cu -lcublas -o bench && ./bench
-@@ -35 +35 @@
+@@ -36 +36 @@
 -// grid(64,32,1), block(256,1,1) = 8 warps, 每 CTA 处理 128x128x32.
 +// grid(16,32,4), block(256,1,1) = 8 warps, 每 CTA 处理 128x128x32.
-@@ -38,2 +38,2 @@
+@@ -39,2 +39,2 @@
 -// gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 -__global__ void __launch_bounds__(256) gemm_fp16_wgmma_panel(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
 +// gemm_fp16_wg_stripe<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +__global__ void __launch_bounds__(256) gemm_fp16_wg_stripe(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
-@@ -41 +41 @@
+@@ -42 +42 @@
 -    const int row = blockIdx.y * 128, col = blockIdx.x * 128;
 +    const int row = blockIdx.y * 128, col = (blockIdx.x + blockIdx.z * gridDim.x) * 128;
-@@ -113 +113 @@
+@@ -114 +114 @@
 -constexpr bool BlockSwizzle = false;
 +constexpr bool BlockSwizzle = true;
-@@ -115 +115 @@
--#define FP16_KERNEL gemm_fp16_wgmma_panel
-+#define FP16_KERNEL gemm_fp16_wg_stripe
+@@ -121 +121 @@
+-    if (Smem > 49152) configure_smem(gemm_fp16_wgmma_panel, Smem);
++    if (Smem > 49152) configure_smem(gemm_fp16_wg_stripe, Smem);
+@@ -124 +124 @@
+-        gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
++        gemm_fp16_wg_stripe<<<grid, 256, Smem>>>(a, b, c, M, N, K);

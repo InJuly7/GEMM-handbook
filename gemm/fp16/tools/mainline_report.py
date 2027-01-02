@@ -339,7 +339,7 @@ def delta(previous, lesson):
     changes = unified_diff(a.src.read_text().splitlines()[5:], b.src.read_text().splitlines()[5:], n=0, lineterm="")
     fragments = lesson.get("fragments", ())
     code = [l for l in changes if l.startswith(("+", "-")) and not l.startswith(("+++", "---"))
-            and l[1:].strip() and not l[1:].strip().startswith("//")
+            and l[1:].strip() and not l[1:].strip().startswith(("//", "#include"))
             and (not fragments or any(s in l for s in fragments))][:15]
     if "excerpts" in lesson:
         # A replacement kernel has no meaningful line-by-line alignment.
@@ -352,10 +352,8 @@ def delta(previous, lesson):
                     file = cap.src
                     if marker.startswith("dst["):
                         file = BASE / "packed.hpp"
-                    elif marker.startswith("dim3 grid("):
-                        file = BASE / "benchmark.hpp"
                     lines = file.read_text().splitlines()
-                    (i, line), = [(i, line) for i, line in enumerate(lines, 1) if marker in line]
+                    (i, line), = [(i, line) for i, line in enumerate(lines, 1) if marker in line and not line.strip().startswith("//")]
                     code.append(f"{sign} {file.name}#L{i}  {line.strip()}")
     elif b.name not in list(MAINLINE)[:8]:
         # Preserve hunk coordinates so unrelated code never appears contiguous.
@@ -373,7 +371,7 @@ def delta(previous, lesson):
                 hunk = l
                 continue
             if (not l.startswith(("+", "-")) or l.startswith(("+++", "---")) or not l[1:].strip()
-                    or l[1:].strip().startswith("//") or (fragments and not any(s in l for s in fragments))):
+                    or l[1:].strip().startswith(("//", "#include")) or (fragments and not any(s in l for s in fragments))):
                 skipped = True
                 continue
             if skipped and not hunk and code and b.name in ("p12_async_a", "p15_next_a", "m03_unroll", "m07_ss"):

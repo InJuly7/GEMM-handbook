@@ -22,7 +22,7 @@ measurement_id() { awk 'NR == 2 {print $2; exit}' "$1"; }
 export -f measurement_id
 source_hashes() {
     local src=$1 deps=(gemm/fp16/benchmark.hpp)
-    if grep -q '^#define FP16_PACKED_ARGS ' "$src"; then deps+=(gemm/fp16/packed.hpp); fi
+    if grep -Eq '^#include ".*/packed[.]hpp"$' "$src"; then deps+=(gemm/fp16/packed.hpp); fi
     sha256sum "$src" "${deps[@]}"
 }
 export -f source_hashes

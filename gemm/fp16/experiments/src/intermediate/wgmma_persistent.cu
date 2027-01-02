@@ -3,6 +3,8 @@
 // Humming 2c3631b (Apache-2.0), dense FP16 specialization. Driver adapted from SM80 (GPL-3.0).
 // nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a wgmma_persistent.cu -lcublas -o bench && ./bench
 // Dense FP16 specialization. K32 stages, 16-byte vector copies.
+#include "../../../benchmark.hpp"
+#include "../../../packed.hpp"
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cstdint>
@@ -72,7 +74,7 @@ struct Accumulator {
 // 计时前预排 B 为 packed[K/8,N,8] FP16. scale[N] 为 FP16 单位列系数, locks[65536] 为 int32 备用工作区.
 // block(128,1,1) = 4 warps, 每 CTA 64x256x32, grid(156,1,1). 常驻 CTA 轮流取完整块.
 // threadIdx.x 0..127 为 1 个计算 warpgroup, 每组 4 warps 算 64x256, 每线程 128 个 FP16 累加值.
-// gemm_fp16_wgmma_persistent<<<Grid, Threads, Smem>>>(a, packed, c, scale, locks);
+// gemm_fp16_wgmma_persistent<<<Grid, Threads, Smem>>>(a, ws.packed, c, ws.scale, ws.locks);
 __global__ __launch_bounds__(Threads, 2)
 void gemm_fp16_wgmma_persistent(const half *A, const half *B, half *C, const half *scale, int *locks) {
     extern __shared__ int4 smem[];
@@ -185,7 +187,11 @@ void gemm_fp16_wgmma_persistent(const half *A, const half *B, half *C, const hal
         sync_output();
     }
 }
-#define FP16_KERNEL gemm_fp16_wgmma_persistent
-#define FP16_FLAT_B
-#define FP16_PACKED_ARGS a, packed, c, scale, locks
-#include "../../../benchmark.hpp"
+
+int main(int argc, char **argv) {
+    PackedWorkspace<BLayout::K8, BM, BN, WN> ws{};
+    configure_smem(gemm_fp16_wgmma_persistent, Smem);
+    return benchmark(argc, argv, [&ws](auto a, auto b, auto c) {
+        gemm_fp16_wgmma_persistent<<<Grid, Threads, Smem>>>(a, ws.packed, c, ws.scale, ws.locks);
+    }, Stages, Smem, ws);
+}

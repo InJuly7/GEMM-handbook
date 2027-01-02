@@ -664,7 +664,7 @@ LESSONS["grid_312"] = dict(
     **NATIVE_TILE, title="312 个常驻 CTA", summary="用固定网格轮流处理输出块, 缩小 SM 间工作量差异.",
     work=NATIVE_WORK + "每 CTA 按网格步长处理 6 或 7 个完整块.", anchor="tile += gridDim.x",
     excerpts=[("领取输出块", ["const int row = blockIdx.y"], ["tile += gridDim.x", "const int row = tile"]),
-              ("启动配置", ["dim3 grid(Stripe"], ["#define FP16_RESIDENT", "dim3 grid(FP16_RESIDENT"])],
+              ("启动配置", ["dim3 grid(Stripe"], ["dim3 grid(312)"])],
     changes={"spread": "同一 CTA 继续领取输出块", "wg": "整核管线利用率上升",
              "reg": "额外保留块索引", "指令": "循环和同步增加指令"},
     takeaway="单改调度节时 {gain}. 2048 个块无法等分给 312 个 CTA, 尾轮仍有 176 块.")

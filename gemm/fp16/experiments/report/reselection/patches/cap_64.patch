@@ -6,11 +6,14 @@
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a grid_312.cu -lcublas -o bench && ./bench
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a cap_64.cu -lcublas -o bench && ./bench
-@@ -39,2 +39,2 @@
+@@ -40,2 +40,2 @@
 -// gemm_fp16_grid_312<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 -__global__ void __launch_bounds__(256) gemm_fp16_grid_312(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
 +// gemm_fp16_cap_64<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +__global__ void __launch_bounds__(256, 4) gemm_fp16_cap_64(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
-@@ -119 +119 @@
--#define FP16_KERNEL gemm_fp16_grid_312
-+#define FP16_KERNEL gemm_fp16_cap_64
+@@ -125 +125 @@
+-    if (Smem > 49152) configure_smem(gemm_fp16_grid_312, Smem);
++    if (Smem > 49152) configure_smem(gemm_fp16_cap_64, Smem);
+@@ -128 +128 @@
+-        gemm_fp16_grid_312<<<grid, 256, Smem>>>(a, b, c, M, N, K);
++        gemm_fp16_cap_64<<<grid, 256, Smem>>>(a, b, c, M, N, K);

@@ -22,7 +22,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
-**[执行分工](../../src/intermediate/21_persistent.cu#L71)** 156 个常驻 CTA 处理 2048 个输出块, 每个负责 13 或 14 块. 256 个线程搬运和计算, 每 K32 每线程各搬 2 个 A 和 B 的 16 B 向量. 8 个 warp 排成 2x4, 每 warp 计算 64x32, 每线程累加 64 个 FP16 元素. cp.async.cg 提交后等待所需的组并做 CTA 同步, 再以 ldmatrix.x4 和 x2 取 A 和 B 供 HMMA16816 使用.
+**[执行分工](../../src/intermediate/21_persistent.cu#L73)** 156 个常驻 CTA 处理 2048 个输出块, 每个负责 13 或 14 块. 256 个线程搬运和计算, 每 K32 每线程各搬 2 个 A 和 B 的 16 B 向量. 8 个 warp 排成 2x4, 每 warp 计算 64x32, 每线程累加 64 个 FP16 元素. cp.async.cg 提交后等待所需的组并做 CTA 同步, 再以 ldmatrix.x4 和 x2 取 A 和 B 供 HMMA16816 使用.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -45,10 +45,10 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/21_persistent.cu#L10)相对基线 [consumer_unroll](../../src/intermediate/consumer_unroll.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/21_persistent.cu#L12)相对基线 [consumer_unroll](../../src/intermediate/consumer_unroll.cu) 的差分节选.
 
 ```diff
-@@ -10 +10 @@
+@@ -12 +12 @@
 -constexpr int BM = 128, BN = 128, WN = 32, Grid = 2048;
 +constexpr int BM = 128, BN = 128, WN = 32, Grid = 156;
 ```
@@ -70,7 +70,7 @@ A 为单项. B 为额外同批对照, 原始直接基线为 `c02_no_wide`. B 同
 
 **分析** 把 N 加倍可让更多列共享 A, 但 M 减半使每个 B 只服务一半的行数. K32 两输入的总搬运量可能增加.
 
-**策略** 对照[本版代码](../../src/intermediate/21_persistent.cu#L10), 把 8 个 warp 从 2x4 排到 1x8, 保留 warp N32. 核对读扇区与共享空间是否抵消复用收益.
+**策略** 对照[本版代码](../../src/intermediate/21_persistent.cu#L12), 把 8 个 warp 从 2x4 排到 1x8, 保留 warp N32. 核对读扇区与共享空间是否抵消复用收益.
 
 基线 `21_persistent` / A `22_cta_64x256`
 
@@ -87,7 +87,7 @@ A 为单项. B 为额外同批对照, 原始直接基线为 `c02_no_wide`. B 同
 
 **分析** 当前路径已接近峰值. N 方向的 warp 数为 4 的倍数, 可以组成 warpgroup, 用共享描述符代替手动送入 A/B 寄存器片段.
 
-**策略** 对照[本版代码](../../src/intermediate/21_persistent.cu#L61), 保留当前 CTA 形状, warp N32 和 156 个常驻 CTA, 改为 WGMMA SS 并同步切换组内写回屏障. 检查协作等待和资源压力.
+**策略** 对照[本版代码](../../src/intermediate/21_persistent.cu#L63), 保留当前 CTA 形状, warp N32 和 156 个常驻 CTA, 改为 WGMMA SS 并同步切换组内写回屏障. 检查协作等待和资源压力.
 
 基线 `21_persistent` / B `c03_square`
 
