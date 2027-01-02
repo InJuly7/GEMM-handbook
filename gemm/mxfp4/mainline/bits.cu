@@ -2,14 +2,18 @@
 // bits | parent: scalar | strategy: quantized-representation
 // CUDA 12.8: nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a bits.cu -o bits && ./bits mixed
 #include <cuda_fp8.h>
+#ifndef HUMMING_EMBED
+#include "../benchmark.hpp"
+#endif
 
 // Four packed words, each with its own group exponent e in [1,12].
 // Signs for the low and high halves occupy bits 3 and 7 of each byte.
 __device__ __forceinline__ void decode(const unsigned *q, unsigned *r, unsigned s) {
 #pragma unroll
-    for (unsigned i = 0; i < 4; ++i) {
-        const unsigned e = (s >> (8 * i)) & 255u;
-        const unsigned w = q[i];
+    for (unsigned ld_reg_Q_c = 0; ld_reg_Q_c < 4; ++ld_reg_Q_c) {
+        const unsigned ld_reg_S_c = ld_reg_Q_c;
+        const unsigned e = (s >> (8 * ld_reg_S_c)) & 255u;
+        const unsigned w = q[ld_reg_Q_c];
 
 #pragma unroll
         for (unsigned h = 0; h < 2; ++h) {
@@ -23,129 +27,54 @@ __device__ __forceinline__ void decode(const unsigned *q, unsigned *r, unsigned 
 
                 packed |= byte << (8 * j);
             }
-            r[2 * i + h] = packed | (((h == 0) ? w << 4 : w) & 0x80808080u);
+            const unsigned st_reg_R_c = 2 * ld_reg_Q_c + h;
+            r[st_reg_R_c] = packed | (((h == 0) ? w << 4 : w) & 0x80808080u);
         }
     }
-    // WGMMA RS order within each four-register fragment.
+    // 每线程有两个 16 元素的 RS 片段, 每片交换中间两个 32 位寄存器.
 #pragma unroll
-    for (unsigned i = 0; i < 8; i += 4) {
-        const unsigned t = r[i + 1];
-        r[i + 1] = r[i + 2];
-        r[i + 2] = t;
+    for (unsigned ld_reg_R_c = 0; ld_reg_R_c < 8; ld_reg_R_c += 4) {
+        const unsigned st_reg_R_c = ld_reg_R_c;
+        const unsigned t = r[ld_reg_R_c + 1];
+        r[st_reg_R_c + 1] = r[ld_reg_R_c + 2];
+        r[st_reg_R_c + 2] = t;
     }
 }
 
 #ifndef HUMMING_EMBED
-#include <cuda_runtime.h>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <cmath>
-#include <vector>
-
-#define CUDA(expr)                                                       \
-    do {                                                                 \
-        cudaError_t err = (expr);                                        \
-        if (err != cudaSuccess) {                                        \
-            fprintf(stderr, "%s: %s\n", #expr, cudaGetErrorString(err)); \
-            exit(1);                                                     \
-        }                                                                \
-    } while (0)
-
-constexpr int fragments = 8192 * 8192 / 32;
-constexpr int threads = 256;
-
+// 独立解码, N=8192, K=8192, 无 M 维. 整核默认 M=4096, 在寄存器内直接调用 decode.
+// fragments = N*K/32 = 2097152. 行号是片段号, 不对应原始 B 的行号.
+// q[fragments,4] 为 uint32, 每行 1 个 uint4, 含 32 个 E2M1.
+// scales[fragments,4] 为展开的 uint8 指数, 每行 1 个 unsigned.
+// out[2,fragments] 为 uint4, 每项含 16 个 E4M3, 两次写回之间相隔 fragments 项.
+// grid(8192,1,1), block(256,1,1). 每 CTA 8 个 warp, 每线程独立处理一个片段.
+// dim3 grid(fragments / threads);
+// transform_b<<<grid, threads>>>(q, scales, out);
 __global__ void transform_b(const uint4 *q, const unsigned *scales, uint4 *out) {
-    int t = blockIdx.x * blockDim.x + threadIdx.x;
-    uint4 x = q[t];
-    unsigned in[] = {x.x, x.y, x.z, x.w}, r[8];
-    decode(in, r, scales[t]);
-    out[t] = make_uint4(r[0], r[1], r[2], r[3]);
-    out[t + fragments] = make_uint4(r[4], r[5], r[6], r[7]);
+    const int fragment = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned r[elems / 4];
+    {
+        // 每线程一次读 4 个权重字, 一次读 4 个指数. 两者都从行首整行读取.
+        const int ld_gmem_Q_r = fragment;
+        const uint4 x = q[ld_gmem_Q_r];
+        const unsigned in[elems / 8] = {x.x, x.y, x.z, x.w};
+        const int ld_gmem_S_r = fragment;
+        decode(in, r, scales[ld_gmem_S_r]);
+    }
+    // 每线程分两行写回, 同一 warp 的 32 个线程在每行写相邻列.
+#pragma unroll
+    for (int st_gmem_R_r = 0; st_gmem_R_r < elems / 16; ++st_gmem_R_r) {
+        const int ld_reg_R_c = st_gmem_R_r * 4;
+        const int st_gmem_R_c = fragment;
+        out[st_gmem_R_r * fragments + st_gmem_R_c] =
+            make_uint4(r[ld_reg_R_c], r[ld_reg_R_c + 1], r[ld_reg_R_c + 2], r[ld_reg_R_c + 3]);
+    }
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2 || (strcmp(argv[1], "unit") && strcmp(argv[1], "mixed"))) {
-        fprintf(stderr, "expected unit or mixed\n");
-        return 2;
-    }
-    bool mixed = !strcmp(argv[1], "mixed");
-    std::vector<uint4> q(fragments), reference(2 * fragments), result(2 * fragments);
-    std::vector<unsigned> scales(fragments);
-    unsigned seed = 1729;
-    auto random_word = [&]() {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        return seed;
-    };
-    // Generate real E2M1 values first, then independently pack the input and reference.
-    constexpr float mags[] = {0, .5f, 1, 1.5f, 2, 3, 4, 6};
-    unsigned char lut[13][16] = {};
-    for (int e = 1; e <= 12; ++e)
-        for (int c = 0; c < 16; ++c) {
-            float x = std::ldexp(mags[c & 7], e - 6);
-            lut[e][c] = __nv_cvt_float_to_fp8(c & 8 ? -x : x, __NV_SATFINITE, __NV_E4M3);
-        }
-    for (int t = 0; t < fragments; ++t) {
-        unsigned words[4] = {};
-        for (int i = 0; i < 4; ++i) {
-            unsigned e = mixed ? 1 + random_word() % 12 : 1;
-            scales[t] |= e << (8 * i);
-            auto *dst = reinterpret_cast<unsigned char *>(&reference[t + (i / 2) * fragments]);
-            unsigned bits = random_word();
-            for (int j = 0; j < 8; ++j) {
-                unsigned c = (bits >> (4 * j)) & 15;
-                if (!mixed) c = (c & 8) | 2;
-                if (c == 8) c = 0;
-                words[i] |= ((c & 7) << (4 * j)) | ((c & 8) << (8 * (j % 4) + 4 * (j / 4)));
-                dst[8 * (j / 4) + 4 * (i % 2) + j % 4] = lut[e][c];
-            }
-        }
-        q[t] = make_uint4(words[0], words[1], words[2], words[3]);
-    }
-    uint4 *input, *out;
-    unsigned *s;
-    constexpr size_t bytes = fragments * sizeof(uint4);
-    CUDA(cudaMalloc(&input, bytes));
-    CUDA(cudaMalloc(&s, bytes / 4));
-    CUDA(cudaMalloc(&out, 2 * bytes));
-    CUDA(cudaMemcpy(input, q.data(), bytes, cudaMemcpyHostToDevice));
-    CUDA(cudaMemcpy(s, scales.data(), bytes / 4, cudaMemcpyHostToDevice));
-    CUDA(cudaMemset(out, 255, 2 * bytes));
-    auto launch = [&]() {
-        transform_b<<<fragments / threads, threads>>>(input, s, out);
-        CUDA(cudaGetLastError());
-    };
-    auto check = [&]() {
-        CUDA(cudaMemcpy(result.data(), out, 2 * bytes, cudaMemcpyDeviceToHost));
-        if (memcmp(result.data(), reference.data(), 2 * bytes)) {
-            fprintf(stderr, "byte mismatch\n");
-            exit(1);
-        }
-    };
-    launch();
-    check();
-    for (int i = 0; i < 4; ++i) launch();
-    cudaEvent_t events[8];
-    for (auto &ev : events) CUDA(cudaEventCreate(&ev));
-    for (int i = 0; i < 7; ++i) {
-        CUDA(cudaEventRecord(events[i]));
-        for (int j = 0; j < 3; ++j) launch();
-    }
-    CUDA(cudaEventRecord(events[7]));
-    CUDA(cudaEventSynchronize(events[7]));
-    check();
-    printf("{\"exact\":true,\"us\":[");
-    for (int i = 0; i < 7; ++i) {
-        float ms;
-        CUDA(cudaEventElapsedTime(&ms, events[i], events[i + 1]));
-        printf("%s%.6f", i ? "," : "", ms * 1000 / 3);
-    }
-    puts("]}");
-    for (auto ev : events) CUDA(cudaEventDestroy(ev));
-    CUDA(cudaFree(input));
-    CUDA(cudaFree(s));
-    CUDA(cudaFree(out));
+    return benchmark(argc, argv, [](auto q, auto scales, auto out) {
+        dim3 grid(fragments / threads);
+        transform_b<<<grid, threads>>>(q, scales, out);
+    });
 }
 #endif

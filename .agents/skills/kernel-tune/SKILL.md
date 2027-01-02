@@ -5,7 +5,7 @@ description: 实际改写并迭代调优 GPU/HCU 算子或自定义 kernel, 搜�
 
 # GPU 算子调优
 
-编写或修改 CUDA Kernel 时, 按[共享代码规范](references/cuda-style.md)核对作用域、矩阵行列命名和每线程搬运量.
+编写或修改 CUDA Kernel 时, 按[共享代码规范](references/cuda-style.md)核对公共驱动、作用域、矩阵坐标和每线程搬运量. GEMM 发布前按该页检查完整提交树中的 `benchmark.hpp` 和逐版启动入口.
 
 沿用用户的优化目标, 硬件, 测试入口和预算. 先读现有进度和原始记录, 从最后一个已验证版本继续. 能实测就完成改动, 验证和复测.
 
