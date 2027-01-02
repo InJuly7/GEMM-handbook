@@ -2,9 +2,9 @@
 
 **6617.9 us / 耗时为基线的 97.60% / 加速 1.025x** A 直接进入共享内存, B 仍经寄存器中转. 提交后立即等待, 不跨块重叠.
 
-[场景路线](README.md) / [上一版](pad_b.md) / [下一版](matrix_b_async_a.md) / [本版源码](../async_a.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](README.md) / [上一版](pad_b.md) / [下一版](matrix_b_async_a.md) / [本版源码](../async_a.cu)
 
-**分步实测** 以 `pad_b` 为基线, 节时 +2.39900%. [重编译和新输入复测](../../experiments/report/mainline/async_a.md)节时 +2.36240%, 通过. 耗时与 NCU 列取各版归档. 加速比仅用本步同批计时, 不能用展示耗时反推.
+**分步实测** 以 `pad_b` 为基线, 节时 +2.39900%. 重编译和新输入复测节时 +2.36240%, 通过. 耗时与 NCU 列取各版归档. 加速比仅用本步同批计时, 不能用展示耗时反推.
 
 ## 1. 当前 Kernel 性能
 
@@ -35,7 +35,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | 有效计算吞吐 (TFLOP/s) | 80.37 | 83.07 | 105.43 | 78.79% |
 | DRAM 读写带宽 (GB/s) | 488.23 | 483.19 | 4814.30 | 10.04% |
 
-吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/async_a.md)估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
+吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按设备属性与路径计数估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 5214.4 us, 访存 55.8 us, 下界 5214.4 us. 实际 DRAM 读写为最低量的 13.04 倍, 带宽仅占峰值 10.04%. 理想下界由计算决定, 实际还要检查取数和发射效率.
 
@@ -67,7 +67,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ## 2. 贪心优化
 
-本轮有 3 个单项. 基线为 `async_a`. 时间取 followup 两序合并中位数, 加速比按配对 G 换算. 下表的 NCU 数值均取[本轮补采](../../experiments/report/steps/README.md), PC 占比以全部 PC 样本为分母.
+本轮有 3 个单项. 基线为 `async_a`. 时间取 followup 两序合并中位数, 加速比按配对 G 换算. 下表的 NCU 数值均取本轮补采, PC 占比以全部 PC 样本为分母.
 
 ### A. 置换 A 的共享地址
 
@@ -127,13 +127,13 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 | 单项 | 实现 | 耗时 (us) | 相对本版加速比 | 节时 | 判定 |
 |---|---|---:|---:|---:|---|
-| A | [xa](../../experiments/report/steps/xa.patch) | 6858.2 | 0.964x | -3.693% | 有回退 |
+| A | `xa` | 6858.2 | 0.964x | -3.693% | 有回退 |
 | B | [matrix_b_async_a](../matrix_b_async_a.cu) | 6522.6 | 1.014x | +1.374% | 主测提速 |
-| C | [ab](../../experiments/report/steps/ab.patch) | 6899.0 | 0.959x | -4.303% | 有回退 |
+| C | `ab` | 6899.0 | 0.959x | -4.303% | 有回退 |
 
 **选择** 仅 `matrix_b_async_a` 通过主测和保护组.
 
-**保留路线** 下一步为 [matrix_b_async_a](matrix_b_async_a.md), 以本版为基线节时 +1.37384%, 加速 1.014x. [新输入复测](../../experiments/report/mainline/matrix_b_async_a.md)节时 +1.37301%, 通过.
+**保留路线** 下一步为 [matrix_b_async_a](matrix_b_async_a.md), 以本版为基线节时 +1.37384%, 加速 1.014x. 新输入复测节时 +1.37301%, 通过.
 
 ## 3. NCU 详细指标
 
@@ -267,5 +267,3 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `smsp__pcsamp_warps_issue_stalled_tex_throttle`(PC 样本数, 纹理队列限流) | 0 warp |
 
 </details>
-
-[本场景实验记录与复现依据](../../experiments/report/mainline/async_a.md)

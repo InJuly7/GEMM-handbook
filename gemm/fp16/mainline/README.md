@@ -19,4 +19,4 @@
 | [grid_312](grid_312.cu) / [报告](report/grid_312.md) | wgmma_panel | 1.042x |
 | [stream_64](stream_64.cu) / [报告](report/stream_64.md) | grid_312 | 1.027x |
 
-[计时口径](report/README.md) / [优化点核验](../experiments/report/steps/README.md)
+[计时口径](report/README.md)

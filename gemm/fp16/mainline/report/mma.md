@@ -2,9 +2,9 @@
 
 **8990.9 us / 耗时为基线的 45.54% / 加速 2.196x** 将逐对乘加换成 Tensor Core 矩阵乘加, 指令数锐减. A 和 B 片段仍由线程手动组装.
 
-[场景路线](README.md) / [上一版](vector_b.md) / [下一版](ldmatrix_a.md) / [本版源码](../mma.cu) / [原始顺序](../../experiments/report/intermediate/README.md)
+[场景路线](README.md) / [上一版](vector_b.md) / [下一版](ldmatrix_a.md) / [本版源码](../mma.cu)
 
-**计时核对** 上方为历史配对. 以 `vector_b` 为基线, 新输入[独立复测](../../experiments/report/mainline/validation.md)节时 +54.82809%, 通过.
+**计时核对** 上方为历史配对. 以 `vector_b` 为基线, 新输入独立复测节时 +54.82809%, 通过.
 
 ## 1. 当前 Kernel 性能
 
@@ -35,7 +35,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | 有效计算吞吐 (TFLOP/s) | 27.85 | 61.15 | 105.43 | 58.00% |
 | DRAM 读写带宽 (GB/s) | 168.25 | 373.57 | 4814.30 | 7.76% |
 
-吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按[设备属性与路径计数](../../experiments/report/mainline/mma.md)估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
+吞吐用独立计时, 带宽用 NCU 同次读写速率之和. 按设备属性与路径计数估算, HMMA FP16 每 SM 每周期 682.667 FLOP, 标称 1.98 GHz. 显存位宽 6016 位, 3.201 GHz 双倍传输.
 
 **Roofline** FMA 计 2 次, 2MNK = 549755813888 FLOP. 假设冷缓存, A 和 B 各读一次, C 写一次, 最低传输 268435456 B, 算术强度 2048 FLOP/B. 理想计算 5214.4 us, 访存 55.8 us, 下界 5214.4 us. 实际 DRAM 读写为最低量的 13.59 倍, 带宽仅占峰值 7.76%. 理想下界由计算决定, 实际还要检查取数和发射效率.
 
@@ -233,5 +233,3 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `smsp__pcsamp_warps_issue_stalled_tex_throttle`(PC 样本数, 纹理队列限流) | 0 warp |
 
 </details>
-
-[本场景实验记录与复现依据](../../experiments/report/mainline/mma.md)
