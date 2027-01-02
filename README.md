@@ -4,12 +4,12 @@
 
 | 实验线 | 从这里开始 |
 |---|---|
-| Humming W4A8 融合反量化 GEMM | [28 版整核还原与性能主线](W4A8/README.md) · [逐版报告](W4A8/reports/route.md) |
+| W4A8 融合反量化 GEMM | [章节](gemm/w4a8/README.md) · [8 版主线](gemm/w4a8/mainline/README.md) · [逐版报告](gemm/w4a8/mainline/report/README.md) |
 | FP16 稠密 GEMM | [章节](gemm/fp16/README.md) · [16 版主线和加速比](gemm/fp16/mainline/README.md) · [逐版报告](gemm/fp16/mainline/report/README.md) |
 
 ## W4A8 融合反量化 GEMM
 
-[从 warp MMA 起步](W4A8/steps/s00_mma.cu)，逐步恢复到 [Humming 原版配置](W4A8/steps/s20_lop.cu)，完整 GEMM 从 10.495 ms 降到 2.071 ms。[反向验证与策略覆盖](W4A8/coverage.md) 单列。
+[8 版性能主线](gemm/w4a8/mainline/report/README.md)从 [mma](gemm/w4a8/mainline/mma.cu) 的 12.2758 ms 降至 [ws](gemm/w4a8/mainline/ws.cu) 的 2.0773 ms，mixed 首尾配对加速 5.910x。各版只需 CUDA 工具链和[公共驱动](gemm/w4a8/benchmark.hpp)，无需 Humming 源码。选型方法见[计时与复测](gemm/w4a8/README.md#计时与复测)。
 
 ## FP16 稠密 GEMM
 
