@@ -45,10 +45,10 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/23_warp_n64.cu#L17)相对基线 [22_cta_64x256](../../src/intermediate/22_cta_64x256.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/23_warp_n64.cu#L12)相对基线 [22_cta_64x256](../../src/intermediate/22_cta_64x256.cu) 的差分节选.
 
 ```diff
-@@ -17,2 +17,2 @@
+@@ -12,2 +12,2 @@
 -constexpr int BM = 64, BN = 256, WN = 32, Grid = 156;
 -constexpr int Stages = 3, Threads = 256, MathThreads = 256;
 +constexpr int BM = 64, BN = 256, WN = 64, Grid = 156;
@@ -73,7 +73,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 每个 warp 独立持有片段, 缩短循环的余量有限. 4 个 warp 可协作从共享内存读取 A/B, 减少中间片段并切换到更高峰值的指令路径.
 
-**策略** 对照[本版代码](../../src/intermediate/23_warp_n64.cu#L68), 用共享描述符和 m64n64k16 取代寄存器输入 MMA, 匹配提交等待与写回布局. 代价是 warpgroup 必须协同发射.
+**策略** 对照[本版代码](../../src/intermediate/23_warp_n64.cu#L63), 用共享描述符和 m64n64k16 取代寄存器输入 MMA, 匹配提交等待与写回布局. 代价是 warpgroup 必须协同发射.
 
 基线 `23_warp_n64` / A `wgmma_persistent`
 

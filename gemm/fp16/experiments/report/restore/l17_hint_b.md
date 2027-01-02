@@ -2,7 +2,7 @@
 
 **B 增加 L2 128 B 提示**
 
-[路线表](README.md) · [本版代码](../../src/restore/l17_hint_b.cu#L46) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L37) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l17_hint_b.cu#L53) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L37) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 6.4042 ms，85.84 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　动态共享 KiB/CTA 为 16.5，活跃 warp 占比 % 为 36.218。同批参照 [l_ref](l_ref.md) 分别为 49.5 和 24.519。
 
-**改哪里**　[只改这一项](../../src/restore/l17a_slots.cu#L30)。仅扩大环形缓存并轮转地址，不提前发下一块，单测资源代价。
+**改哪里**　[只改这一项](../../src/restore/l17a_slots.cu#L37)。仅扩大环形缓存并轮转地址，不提前发下一块，单测资源代价。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -59,7 +59,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `l17_hint_b.cu:73` 占 249644/425400 个 PC 样本，其中 `math_pipe_throttle` 有 216683 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `l17_hint_b.cu:73` 占 249644/425400 个 PC 样本，其中 `math_pipe_throttle` 有 216683 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HMMA ×224、LDGDEPBAR ×7、LDGSTS ×28、LDSM ×112、STG ×32。下表来自动态计数器。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l17_hint_b.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l17_hint_b.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `003abe26a0a9b92f644aabf7199268ab685a878710f23143f412faf0e1706ffe`。
+源码 SHA-256 为 `2deb6978e19f662b4145fe2700bd696ad13bc81e05c82d9e790266a88075856f`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `b0a01d3840903a87ea616c28fa83cf1015ec2897671bd7fef15da81b2ad6179c`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `b0a01d3840903a87ea616c28fa83cf1015ec2897671bd7fef15da81b2ad6179c`。

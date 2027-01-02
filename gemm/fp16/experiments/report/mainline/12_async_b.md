@@ -4,11 +4,11 @@
 
 ## 捕获范围
 
-- 测量 ID `p11_async_b`, SHA-256 `9442c5e074e58fb13c2904861016f6e57d8e9854c670115d04abfbad2878d4e2`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
+- 测量 ID `p11_async_b`, 采样 SHA-256 `9442c5e074e58fb13c2904861016f6e57d8e9854c670115d04abfbad2878d4e2`, 当前 .cu SHA-256 `1ec552613bdfaeb302ef68a2819493fb3ad1f3ebc3fb55bf98e43bdb1d0917e2`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
 - H20-3e, sm_90a, CUDA 12.8.93, 驱动 580.105.08, NCU 2025.1.1. CUDA Event 预热 5 次, 每序 7 批, 每批 3 次. 输入种子 0x12345678 和 0x9abcdef0. 无 profiler 计时.
 - `p11_async_b.ncu-rep` 只取均匀随机输入第 6 次匹配启动, kernel replay, cache-control all, clock-control base. KDA `gemm(const __half *, const __half *, __half *, int, int, int)`, 118/123 项有效, 原始 2133 项. 未解析项见 `codex-output/fp16/leet/kda/coverage.json`, 不按 0 处理.
 - 设备与计数来自 `codex-output/fp16/leet/kda/metrics_all_p11_async_b.json`. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667, 稠密 FP16 输入与累加, 单位为 FLOP/SM/周期. 按 78 SM 和 1.98 GHz 估算. NCU 实测 SM 时钟 1.663 GHz. 显存峰值用位宽 / 8 乘双倍显存时钟.
-- 静态 SASS `p11_async_b/sass.gz` 为 HMMA x224, LDG x14, LDGDEPBAR x7, LDGSTS x14, LDSM x112, STG x32. `kda/stall_hotspots_p11_async_b.txt` 最热行 `p11_async_b.cu:72` 占 251829/447086 个 PC 样本, 其中 math_pipe_throttle 有 212025 个. 等待样本不能直接换算成节时.
+- 静态 SASS `p11_async_b/sass.gz` 为 HMMA x224, LDG x14, LDGDEPBAR x7, LDGSTS x14, LDSM x112, STG x32. `kda/stall_hotspots_p11_async_b.txt` 采样时最热行 `p11_async_b.cu:72` 占 251829/447086 个 PC 样本, 其中 math_pipe_throttle 有 212025 个. 等待样本不能直接换算成节时.
 
 ## 计时与准入
 

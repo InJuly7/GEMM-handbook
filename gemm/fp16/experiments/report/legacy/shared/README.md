@@ -4,7 +4,7 @@
 
 [14 份主线报告](../reports.md) · [从第一版开始读](reports/simt_half2.md) · [直接看 cp.async 的对照](reports/cp_async.md)
 
-**只看一个文件，选 [cp_async.hpp](../../../src/legacy/shared/pipeline/cp_async.hpp)。** 它把合并读取、K 分块、共享内存 swizzle、MMA 和异步拷贝放在同一个循环里。[提交后立即等待](../../../src/legacy/shared/pipeline/cp_async.hpp#L34)，便于先看懂数据流。要看搬运如何跟计算重叠，读 [LeetCUDA 原版](../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L173)。
+**只看一个文件，选 [cp_async.hpp](../../../src/legacy/shared/pipeline/cp_async.hpp)。** 它把合并读取、K 分块、共享内存 swizzle、MMA 和异步拷贝放在同一个循环里。[提交后立即等待](../../../src/legacy/shared/pipeline/cp_async.hpp#L41)，便于先看懂数据流。要看搬运如何跟计算重叠，读 [LeetCUDA 原版](../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L180)。
 
 | 阶段 | 先读 | 关注的问题 |
 |---|---|---|
@@ -37,7 +37,7 @@ bash gemm/fp16/tools/legacy/SM80/series.sh test tensor_core
 | `<阶段>/<实现名>.hpp` | 一个 CUDA kernel 函数 |
 | [instructions.hpp](../../../src/legacy/shared/instructions.hpp) | 公共 PTX 指令和 swizzle 等辅助函数 |
 | [launch.hpp](../../../src/legacy/shared/launch.hpp) | 按编译选项选择一个实现，设置模板参数、分块和共享内存大小 |
-| [main.cu](../../../src/legacy/shared/main.cu) | 入口、初始化、启动、全量校验、预热与计时 |
+| [main.cu](../../../src/legacy/shared/main.cu) | 用 Lambda 启动所选实现, [benchmark.hpp](../../../../benchmark.hpp) 负责初始化、全量校验、预热与计时 |
 | [cublas.cu](../../../src/legacy/shared/cublas.cu) | 创建和释放 cuBLAS 句柄，计算 FP32 参考结果 |
 
 也可以在 SM80 目录直接编译。下面用 H20，A100 改用 `-arch=sm_80`。

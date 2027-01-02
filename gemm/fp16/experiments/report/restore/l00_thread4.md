@@ -2,7 +2,7 @@
 
 **直接读 A/B，每线程 4×8**
 
-[路线表](README.md) · [本版代码](../../src/restore/l00_thread4.cu#L10) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L190) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l00_thread4.cu#L17) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L190) · [测试口径](../../../README.md)
 
 **起点**　随机输入 64.1243 ms，8.57 TFLOP/s。
 
@@ -14,7 +14,7 @@
 
 **本版指标**　普通全局读 M 为 2147.484，寄存器/线程 为 47。同批参照 [l_ref](l_ref.md) 分别为 0 和 96。
 
-**改哪里**　[只改这一项](../../src/restore/l01_thread8.cu#L12)。一次读取的 B 服务更多输出行，检查全局读取下降能否补偿寄存器压力。
+**改哪里**　[只改这一项](../../src/restore/l01_thread8.cu#L19)。一次读取的 B 服务更多输出行，检查全局读取下降能否补偿寄存器压力。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -33,7 +33,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `cuda_fp16.hpp:2604` 占 978361/3262192 个 PC 样本，其中 `long_scoreboard` 有 885873 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `cuda_fp16.hpp:2604` 占 978361/3262192 个 PC 样本，其中 `long_scoreboard` 有 885873 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HFMA2 ×69、LDG ×32、STG ×16。下表来自动态计数器。
 
@@ -68,6 +68,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l00_thread4.cu`。目标 grid 共 4096 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l00_thread4.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `f1677d995e3e71020d95a939ff4f65c92ca80d03dc6db122ce00499cb6fcb878`。
+源码 SHA-256 为 `4204025d25f63cb124c8d8cb583506e7ce7b72753095d609643e321638ecbab7`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `d35cdd762c0510bc7a1fe55f6c6f91bb1d3858adc9d6e3d57f0f556be266874c`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `d35cdd762c0510bc7a1fe55f6c6f91bb1d3858adc9d6e3d57f0f556be266874c`。

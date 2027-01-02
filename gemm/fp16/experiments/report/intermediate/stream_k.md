@@ -28,8 +28,8 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 |---|---|---|---|
 | Grid / Block | 156x1x1 / 128x1x1 | 寄存器/线程 | 144 |
 | CTA Tile | 64x256x32 | SMEM/CTA | 93 KiB, 另有驱动保留 1 KiB |
-| [源码 Warp Tile](../../src/intermediate/stream_k.cu#L17) | 64x64x32 | 实测 Occupancy | 12.496% |
-| [单条 WGMMA](../../src/intermediate/stream_k.cu#L38) | 64x64x16 | Warpgroup Tile | 64x256x32 |
+| [源码 Warp Tile](../../src/intermediate/stream_k.cu#L12) | 64x64x32 | 实测 Occupancy | 12.496% |
+| [单条 WGMMA](../../src/intermediate/stream_k.cu#L33) | 64x64x16 | Warpgroup Tile | 64x256x32 |
 | Pipeline Stages | 3 | 计算路径 | HGMMA FP16 |
 
 耗时取正逆序共 14 个批均值的合并中位数. 节时 G 为两序各自按中位数计算的节时率均值. 耗时占比为 1 - G, 加速比为 1 / (1 - G).
@@ -82,7 +82,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 主循环结束后 A/B 槽可以让给写回, 但寄存器或网格大小也可能限制驻留率.
 
-**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L22), 让写回区复用主循环存储. 必须确保所有异步读取已完成, 核对冲突和同步等待.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L17), 让写回区复用主循环存储. 必须确保所有异步读取已完成, 核对冲突和同步等待.
 
 基线 `stream_k` / A `c04_reuse`
 
@@ -116,7 +116,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** Stream-K 分片长度不同, 展开后的尾段可能有额外控制成本. 关闭展开则需要动态选择阶段.
 
-**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L19), 将消费端展开系数改回 1, 观察指令数和寄存器是否反而增加.
+**策略** 对照[本版代码](../../src/intermediate/stream_k.cu#L14), 将消费端展开系数改回 1, 观察指令数和寄存器是否反而增加.
 
 基线 `stream_k` / C `c06_no_unroll`
 

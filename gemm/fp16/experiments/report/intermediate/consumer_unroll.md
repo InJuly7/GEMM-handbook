@@ -45,10 +45,10 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/consumer_unroll.cu#L19)相对基线 [mma_prepacked](../../src/intermediate/mma_prepacked.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/consumer_unroll.cu#L14)相对基线 [mma_prepacked](../../src/intermediate/mma_prepacked.cu) 的差分节选.
 
 ```diff
-@@ -18,2 +18,2 @@
+@@ -13,2 +13,2 @@
 -constexpr int Stages = 2, Threads = 256, MathThreads = 256;
 -constexpr int ConsumerUnroll = 1;
 +constexpr int Stages = 3, Threads = 256, MathThreads = 256;
@@ -56,9 +56,6 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 @@ -102 +102 @@
 -                    const unsigned src = col * 1024 + k;
 +                    const unsigned src = k * 8192 + col;
-@@ -241 +243 @@
--    dst[n * K + k] = src[i];
-+    dst[((k / 8) * N + n) * 8 + k % 8] = src[i];
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -81,7 +78,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 固定网格使一个 CTA 能处理多个输出块, 有机会摊薄启动和初始化开销. 2048 除以 156 仍余 20 块.
 
-**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L17), 将 Grid 从 2048 改到 156, 复用现有调度循环. 检查资源驻留率和最后一轮的不均衡.
+**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L12), 将 Grid 从 2048 改到 156, 复用现有调度循环. 检查资源驻留率和最后一轮的不均衡.
 
 基线 `consumer_unroll` / A `21_persistent`
 
@@ -110,7 +107,7 @@ A 常驻, B 宽 CTA, C 宽 warp, D WGMMA SS. 每组直接对本版计时, 不相
 
 **分析** 只做常驻仍有尾波. 改变 CTA 形状可以改变相邻任务的 A/B 重用范围, 代价是 B 面板加宽.
 
-**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L17), 将 Grid 改为 156 并将 CTA 改为 64x256, 保持 warp N32.
+**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L12), 将 Grid 改为 156 并将 CTA 改为 64x256, 保持 warp N32.
 
 基线 `consumer_unroll` / A+B `22_cta_64x256`
 
@@ -127,7 +124,7 @@ A 常驻, B 宽 CTA, C 宽 warp, D WGMMA SS. 每组直接对本版计时, 不相
 
 **分析** 常驻配合宽块仍需多个 warp 读取相同 A 片段. 增加 warp N 有机会减少重复工作, 但会增加累加器数量.
 
-**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L17), 以 156 个 CTA 循环计算 64x256 输出块, 每 warp 负责 64x64, 保留 HMMA.
+**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L12), 以 156 个 CTA 循环计算 64x256 输出块, 每 warp 负责 64x64, 保留 HMMA.
 
 基线 `consumer_unroll` / A+B+C `23_warp_n64`
 
@@ -144,7 +141,7 @@ A 常驻, B 宽 CTA, C 宽 warp, D WGMMA SS. 每组直接对本版计时, 不相
 
 **分析** 单个 warp 的矩阵路径已接近持续峰值. 64x256 块配合 warp N64 可让四个 warp 共用两个描述符, 代价是组内协作与同步.
 
-**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L68), 保持 Grid 2048, 同时调整两级分块和矩阵指令. 用 WGMMA 提交和等待协议保护共享数据.
+**策略** 对照[本版代码](../../src/intermediate/consumer_unroll.cu#L63), 保持 Grid 2048, 同时调整两级分块和矩阵指令. 用 WGMMA 提交和等待协议保护共享数据.
 
 基线 `consumer_unroll` / B+C+D `wgmma_wide`
 

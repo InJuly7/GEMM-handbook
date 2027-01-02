@@ -1,5 +1,6 @@
 """Render one FP16 lesson plus its reproducible measurement record, without running a GPU."""
 import csv
+import driver
 from decimal import Decimal
 from difflib import unified_diff
 from hashlib import sha256
@@ -101,8 +102,11 @@ def name_of(n):
 def source(n, track, folder, marker=None):
     src = path_for(track, n)
     path = relpath(src, folder)
+    if marker == "void pack_b(":
+        src = BASE / "packed.hpp"
+        path = relpath(src, folder)
     if marker:
-        i = next(i for i, line in enumerate(src.read_text().splitlines(), 1) if marker in line)
+        i = next(i for i, line in enumerate(src.read_text().splitlines(), 1) if marker in line and not line.strip().startswith("//"))
         path += f"#L{i}"
     return path
 
@@ -335,7 +339,7 @@ def delta(previous, lesson):
     changes = unified_diff(a.src.read_text().splitlines()[5:], b.src.read_text().splitlines()[5:], n=0, lineterm="")
     fragments = lesson.get("fragments", ())
     code = [l for l in changes if l.startswith(("+", "-")) and not l.startswith(("+++", "---"))
-            and l[1:].strip() and not l[1:].strip().startswith("//")
+            and l[1:].strip() and not l[1:].strip().startswith(("//", "#include"))
             and (not fragments or any(s in l for s in fragments))][:15]
     if "excerpts" in lesson:
         # A replacement kernel has no meaningful line-by-line alignment.
@@ -344,10 +348,13 @@ def delta(previous, lesson):
         for stage, before, after in lesson["excerpts"]:
             code.append(f"@@ {stage} @@")
             for cap, sign, markers in ((a, "-", before), (b, "+", after)):
-                lines = cap.src.read_text().splitlines()
                 for marker in markers:
-                    (i, line), = [(i, line) for i, line in enumerate(lines, 1) if marker in line]
-                    code.append(f"{sign} {cap.src.name}#L{i}  {line.strip()}")
+                    file = cap.src
+                    if marker.startswith("dst["):
+                        file = BASE / "packed.hpp"
+                    lines = file.read_text().splitlines()
+                    (i, line), = [(i, line) for i, line in enumerate(lines, 1) if marker in line and not line.strip().startswith("//")]
+                    code.append(f"{sign} {file.name}#L{i}  {line.strip()}")
     elif b.name not in list(MAINLINE)[:8]:
         # Preserve hunk coordinates so unrelated code never appears contiguous.
         changes = unified_diff(a.src.read_text().splitlines(), b.src.read_text().splitlines(), n=0, lineterm="")
@@ -364,7 +371,7 @@ def delta(previous, lesson):
                 hunk = l
                 continue
             if (not l.startswith(("+", "-")) or l.startswith(("+++", "---")) or not l[1:].strip()
-                    or l[1:].strip().startswith("//") or (fragments and not any(s in l for s in fragments))):
+                    or l[1:].strip().startswith(("//", "#include")) or (fragments and not any(s in l for s in fragments))):
                 skipped = True
                 continue
             if skipped and not hunk and code and b.name in ("p12_async_a", "p15_next_a", "m03_unroll", "m07_ss"):
@@ -464,7 +471,7 @@ def evidence(c, pairs, track):
              f"[逐版报告]({relpath(PAGES[n], RECORDS)}) / [源码]({relpath(c.src, RECORDS)}) / "
              f"[采集脚本]({relpath(BASE/'tools/run.sh', RECORDS)}) / [计数器定义](../../../mainline/report/metrics.md)", "",
              "## 捕获范围", "",
-             f"- 测量 ID `{n}`, SHA-256 `{c.digest}`. 归档目录 `{c.logs.parent}`, 路径相对仓库根目录.",
+             f"- 测量 ID `{n}`, 采样 SHA-256 `{c.measured}`, 当前 .cu SHA-256 `{c.digest}`. 归档目录 `{c.logs.parent}`, 路径相对仓库根目录.",
              "- H20-3e, sm_90a, CUDA 12.8.93, 驱动 580.105.08, NCU 2025.1.1. "
              "CUDA Event 预热 5 次, 每序 7 批, 每批 3 次. 输入种子 0x12345678 和 0x9abcdef0. 无 profiler 计时.",
              f"- `{n}.ncu-rep` 只取均匀随机输入第 6 次匹配启动, kernel replay, cache-control all, clock-control base. "
@@ -473,7 +480,7 @@ def evidence(c, pairs, track):
              f"- 设备与计数来自 `{c.metrics}`. `{c.peak_key}` = {c.raw[c.peak_key]:g}, "
              f"{basis}. 按 {c.sm} SM 和 {c.clock:g} GHz 估算. "
              f"NCU 实测 SM 时钟 {c.raw['sm__cycles_elapsed.avg.per_second']/1e9:.3f} GHz. 显存峰值用位宽 / 8 乘双倍显存时钟.",
-             f"- 静态 SASS `{n}/sass.gz` 为 {asm}. `kda/stall_hotspots_{n}.txt` 最热行 `{file}:{lineno}` "
+             f"- 静态 SASS `{n}/sass.gz` 为 {asm}. `kda/stall_hotspots_{n}.txt` 采样时最热行 `{file}:{lineno}` "
              f"占 {samples}/{int(c.raw['smsp__pcsamp_sample_count'])} 个 PC 样本, 其中 {stall} 有 {count} 个. 等待样本不能直接换算成节时.", "",
              "## 计时与准入", "",
              "主测 uniform, 保护组 integer. 两序分别取中位数, 节时为 1 - 候选 / 基线. G 为两序节时等权平均. "
@@ -614,6 +621,8 @@ def render(n, root):
 def validate_route(root):
     """Fail closed before publishing any page or index, including isolated rebuilds."""
     verify_route()
+    for key in driver.INDEX["patches"]:
+        driver.verified(BASE / key)
     accepted = {}
     for n, row in STEPS.items():
         parent, track = row["base"], row["batch"]
@@ -691,7 +700,7 @@ def write_indexes(root):
               "计数见 `ncu-kda/` 和 `ablation-kda/`. NCU 与正常计时分离. 原有报告的详细指标沿用原采集. "
               "补采用于新版本和新对照, PC 等待以全部样本为分母. "
               "补丁 x 为仅 XOR, b 为仅异步 B, xa 和 ab 从 async_a 出发, xla 和 lab 从 matrix_b_async_a 出发, "
-              "xab 为额外反向消融. 在仓库根目录按补丁首行选源码, 用 `patch -p0 -o <输出文件> < <补丁>` 重建到独立目录.", ""]
+              "xab 为额外反向消融. 在仓库根目录用 `python3 gemm/fp16/tools/materialize.py x $OUT` 重建源码和公共头, 将 x 替换为其它补丁名.", ""]
     for n in MAINLINE:
         if n in trials.BATCH:
             t = STEPS[n]["batch"]
@@ -776,7 +785,10 @@ def measurement_summary(root, tracks, selected=None):
             if track == "mainline" and n not in MAINLINE:
                 raise ValueError(f"unexpected mainline ID {n}")
             src = path_for(track, n)
-            verified_digest(src, track, row.get("measured", row["sha256"]))
+            current = verified_digest(src, track, row["sha256"])
+            if row["sha256"] != current or row.get("measured") != current:
+                raise ValueError(f"stale capture: {src}")
+            driver.check_headers(src, row.get("headers"))
             parent = row["parent"]
             if track == "mainline" and parent != ROUTE_BASE[n]:
                 raise ValueError(f"{n}: expected retained baseline {ROUTE_BASE[n]}, got {parent}")

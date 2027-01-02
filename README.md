@@ -15,7 +15,9 @@
 
 [16 版主线](gemm/fp16/mainline/README.md)从 [thread_tile_4x8](gemm/fp16/mainline/thread_tile_4x8.cu) 一路读到 Stream-K。形状固定为 4096 × 8192 × 8192，加速比只和上一版配对。15 步均通过初测和换输入复测。自 [next_a](gemm/fp16/mainline/report/next_a.md) 起，保持 B 行主序，依次采用共享面板与 WGMMA SS、常驻调度、尾波切分与寄存器预算。终点 [stream_64](gemm/fp16/mainline/report/stream_64.md) 实测 3.8902 ms，141.32 TFLOP/s。预排分支已归档，详见[重新筛选与实测](gemm/fp16/experiments/report/reselection/README.md)。
 
-[54 份 Humming 单文件实验](gemm/fp16/experiments/report/standalone/README.md)可按策略名定位，编译只需 CUDA Toolkit 和标准库。
+每个 kernel 上方都标注了矩阵形状、数据类型、线程分工和启动示例。输入生成、cuBLAS 参考、正确性校验和计时统一放在 [benchmark.hpp](gemm/fp16/benchmark.hpp)。[54 份 Humming 实验](gemm/fp16/experiments/report/standalone/README.md)还使用 [packed.hpp](gemm/fp16/packed.hpp) 预排 B。
+
+在仓库内可以直接编译。需要单独复制源码时，按[复测说明](gemm/fp16/README.md#复测)导出对应的头文件和源码。
 
 在 H20 上运行 [Stream-K](gemm/fp16/mainline/stream_64.cu) 的示例
 

@@ -11,6 +11,13 @@
 // stages=3, warp_tile_k=2, it will be saved as [3*2][BM][16].
 // 128x128, mma2x4, warp4x4(64,32,32), stages, block swizzle, dsmem,
 // k32 with reg double buffers
+// 默认 M=4096, N=8192, K=8192. 输入 A[M,K], B[K,N], 输出 C[M,N], 均为行主序 FP16.
+// grid(64,32,1), block(256,1,1) = 8 warps, 每 CTA 处理 128x128x32.
+// warp = threadIdx.x / 32, lane = threadIdx.x % 32. 2x4 个 warp 沿 MxN 各算 64x32.
+// 每 warp 用 m16n8k16 MMA, 每线程累加 64 个 FP16 值.
+// 由 launch.hpp 选定 gemm 别名, 以下为默认实例.
+// dim3 grid(Stripe / BN, M / BM, N / Stripe);
+// gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 template <const int MMA_M = 16,
           const int MMA_N = 8,
           const int MMA_K = 16,

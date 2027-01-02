@@ -49,17 +49,17 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ```diff
 @@ 计时外预排 B @@
-+ mma_prepacked.cu#L241  dst[n * K + k] = src[i];
++ packed.hpp#L21  dst[n * K + k] = src[i];
 @@ 计时内取 B @@
-- next_a.cu#L43  const half *bs = B + (k + p * 16 + bk) * N + col + bn;
-- next_a.cu#L45  CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
+- next_a.cu#L57  const half *ld_gmem_B = B + ld_gmem_B_r * N + col + ld_gmem_B_c;
+- next_a.cu#L59  CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_B)), ld_gmem_B, 16);
 + mma_prepacked.cu#L102  const unsigned src = col * 1024 + k;
 + mma_prepacked.cu#L103  CP_ASYNC_CG(addr, reinterpret_cast<const int4 *>(B) + src);
 @@ B 片段 @@
-- next_a.cu#L67  LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
-+ mma_prepacked.cu#L50  LDMATRIX_X2(b[j], stage + BM * 64 + (slab * BN + row) * 16);
+- next_a.cu#L86  LDMATRIX_X2_T(rb[st_reg_B_c][0], rb[st_reg_B_c][1], ld_smem_B);
++ mma_prepacked.cu#L45  LDMATRIX_X2(b[j], stage + BM * 64 + (slab * BN + row) * 16);
 @@ 输出 @@
-- next_a.cu#L113  *reinterpret_cast<uint32_t *>(C + offset) = acc[i][j][0];
+- next_a.cu#L144  *reinterpret_cast<uint32_t *>(C + st_gmem_C) = acc[ld_reg_C_r][ld_reg_C_c][0];
 + mma_prepacked.cu#L157  half2 factor = weights[col * 4 + lane % 4];
 + mma_prepacked.cu#L176  *dest = val;
 ```
@@ -87,7 +87,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 相邻 lane 读不同列却处在相同 K 分组. 按 N 行 K 列预排使这些向量相距过远, 有效载荷可能只占扇区的一半.
 
-**策略** 在 [pack_b](../../src/intermediate/mma_prepacked.cu#L238) 中按 [K/8, N, 8] 预排 B (计时外), 同步调整 [B 取址](../../src/intermediate/mma_prepacked.cu#L102) (计时内). 需额外准备权重, 也要检查 L2 复用是否降低.
+**策略** 在 [pack_b](../../../packed.hpp#L15) 中按 [K/8, N, 8] 预排 B (计时外), 同步调整 [B 取址](../../src/intermediate/mma_prepacked.cu#L102) (计时内). 需额外准备权重, 也要检查 L2 复用是否降低.
 
 基线 `mma_prepacked` / A `18_flat_b`
 

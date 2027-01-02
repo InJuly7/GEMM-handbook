@@ -5,10 +5,10 @@ import json
 from pathlib import Path
 import re
 from statistics import mean, median
-import textwrap
+import driver
 
 from standalone import verify_product, verify_sources
-from experiment_metadata import previous_source, validate
+from experiment_metadata import validate
 
 LIMIT = Fraction(1, 200)
 TRACKS = ("leet", "leet_experiments", "humming", "experiments")
@@ -59,30 +59,12 @@ def path_for(track, name):
     return experiment_dir(track) / (name + ".cu")
 
 
-def historical_digests(src, track):
-    """Recreate only the old metadata, provenance and build comments for archived captures."""
-    previous = previous_source(src)
-    yield hashlib.sha256(previous).hexdigest()
-    lines = previous.decode().split("\n")
-    lines[2] = lines[2].replace("// 思路来源: ", "// ", 1)
-    if track in ("humming", "experiments"):
-        group = "controls" if track == "humming" else "experiments"
-        for i in (3, 4):
-            lines[i] = lines[i].replace(str(src), f"FP16/humming/{group}/{src.name}")
-    yield hashlib.sha256("\n".join(lines).encode()).hexdigest()
-    if track == "experiments":
-        # The first captures predate the experiments/ subdirectory.
-        command = (lines[3] + " " + lines[4][3:]).replace("/experiments/", "/")
-        lines[3:5] = textwrap.wrap(command, 150, subsequent_indent="// ", break_on_hyphens=False)
-        yield hashlib.sha256("\n".join(lines).encode()).hexdigest()
-
-
 def verified_digest(src, track, measured):
     if src.parent == experiment_dir(track):
         validate(src, PLAN[track], HISTORY)
     digest = hashlib.sha256(src.read_bytes()).hexdigest()
-    if digest != measured and (src.parent != experiment_dir(track) or measured not in historical_digests(src, track)):
-        raise ValueError(f"source hash mismatch: {src}")
+    if digest != measured:
+        driver.require_archive(src, measured)
     return digest
 
 

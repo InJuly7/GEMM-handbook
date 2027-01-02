@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // p12_async_a | p11_async_b | async-copy | A 也使用 cp.async.ca，沿用 B 的提交和等待
 // LeetCUDA 8cf84d6 · hgemm_mma_stage_swizzle.cu · SM90a · CUDA 12.8
-// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a p12_async_a.cu -lcublas -o bench && ./bench
+// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a dual_async.cu -lcublas -o bench && ./bench
 
+#include "../benchmark.hpp"
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include <stdint.h>
@@ -20,11 +21,16 @@
         : "=r"(RD0), "=r"(RD1)                                                  \
         : "r"(RA0), "r"(RA1), "r"(RA2), "r"(RA3), "r"(RB0), "r"(RB1), "r"(RC0), "r"(RC1))
 
+// 默认 M=4096, N=8192, K=8192. 输入 A[M,K], B[K,N], 输出 C[M,N], 均为行主序 FP16.
+// grid(64,32,1), block(256,1,1) = 8 warps, 每 CTA 处理 128x128x32.
+// warp = threadIdx.x / 32, lane = threadIdx.x % 32. 2x4 个 warp 沿 MxN 各算 64x32.
+// 每 warp 用 m16n8k16 MMA, 每线程累加 64 个 FP16 值.
+// dim3 grid(Stripe / BN, M / BM, N / Stripe);
+// gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 __global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
     const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
     const int row = blockIdx.y * 128, col = blockIdx.x * 128;
     const int wm = (warp % 2) * 64, wn = (warp / 2) * 32;
-    const int m = wm + lane / 4;
     if (row >= M || col >= N) return;
     constexpr int STAGES = 1;
     // Two K=16 panels inside one K=32 stage.
@@ -32,17 +38,25 @@ __global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const ha
     half *sa = smem, *sb = smem + STAGES * 4096;
     constexpr int LDB = 136;
     auto load_tile = [&](int k, int stage) {
-        const int ar = tid / 2, ak = tid % 2 * 8;
-        const int bk = tid / 16, bn = tid % 16 * 8;
-        const int physical = ak ^ ((ar & 4) << 1);
+        // 全局列偏移相对 K16 面板起点 (A) 或 CTA 起点 (B).
+        // K32 分为两个 K16 面板. 每个面板, 每个线程为每个参与搬运的矩阵复制 8 个 FP16.
 #pragma unroll
         for (int p = 0; p < 2; ++p) {
-            half *ad = sa + (p * STAGES + stage) * 2048 + ar * 16 + physical;
-            half *bd = sb + (p * STAGES * 16 + stage * 16 + bk) * LDB + bn;
-            const half *as = A + (row + ar) * K + k + p * 16 + ak;
-            const half *bs = B + (k + p * 16 + bk) * N + col + bn;
-            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(ad)), as, 16);
-            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
+            constexpr int elems = 128 * 16 / 256;
+            const int st_smem_A_r = tid / (16 / elems);
+            const int st_smem_A_c = tid % (16 / elems) * elems ^ ((st_smem_A_r & 4) << 1);
+            const int st_smem_B_r = tid / (128 / elems);
+            const int st_smem_B_c = tid % (128 / elems) * elems;
+            half *st_smem_A = sa + (p * STAGES + stage) * 2048 + st_smem_A_r * 16 + st_smem_A_c;
+            half *st_smem_B = sb + (p * STAGES * 16 + stage * 16 + st_smem_B_r) * LDB + st_smem_B_c;
+            const int ld_gmem_A_r = row + tid / (16 / elems);
+            const int ld_gmem_A_c = tid % (16 / elems) * elems;
+            const int ld_gmem_B_r = k + p * 16 + tid / (128 / elems);
+            const int ld_gmem_B_c = tid % (128 / elems) * elems;
+            const half *ld_gmem_A = A + ld_gmem_A_r * K + k + p * 16 + ld_gmem_A_c;
+            const half *ld_gmem_B = B + ld_gmem_B_r * N + col + ld_gmem_B_c;
+            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_A)), ld_gmem_A, 16);
+            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_B)), ld_gmem_B, 16);
         }
         CP_ASYNC_COMMIT_GROUP();
         CP_ASYNC_WAIT_GROUP(0);
@@ -51,25 +65,40 @@ __global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const ha
     auto compute_tile = [&](int stage) {
 #pragma unroll
         for (int p = 0; p < 2; ++p) {
+            uint32_t ra[4][4];
+            // 每 lane 读 32 个 A 元素, 每片 8 个 FP16.
+            constexpr int elems_A = 4 * 8;
             const half *ap = sa + (p * STAGES + stage) * 2048;
+#pragma unroll
+            for (int st_reg_A_r = 0; st_reg_A_r < elems_A / 8; ++st_reg_A_r) {
+                const int ld_smem_A_r = wm + st_reg_A_r * 16 + lane % 16;
+                const int ld_smem_A_c = (lane / 16) * 8 ^ ((ld_smem_A_r & 4) << 1);
+                const uint32_t ld_smem_A = __cvta_generic_to_shared(ap + ld_smem_A_r * 16 + ld_smem_A_c);
+                LDMATRIX_X4(ra[st_reg_A_r][0], ra[st_reg_A_r][1], ra[st_reg_A_r][2], ra[st_reg_A_r][3], ld_smem_A);
+            }
+
+            uint32_t rb[4][2];
+            // x2.trans 由前 16 个 lane 提供行地址, 全部 lane 每次各收 4 个 FP16.
+            constexpr int elems_B = 4 * 4;
             const half *bp = sb + (p * STAGES + stage) * 16 * LDB;
-            uint32_t ra[4][4], rb[4][2];
 #pragma unroll
-            for (int i = 0; i < 4; ++i) {
-                int r = wm + i * 16 + lane % 16, c = (lane / 16) * 8;
-                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + (c ^ ((r & 4) << 1)));
-                LDMATRIX_X4(ra[i][0], ra[i][1], ra[i][2], ra[i][3], addr);
+            for (int st_reg_B_c = 0; st_reg_B_c < elems_B / 4; ++st_reg_B_c) {
+                const int ld_smem_B_r = lane % 16;
+                const int ld_smem_B_c = st_reg_B_c * 8;  // warp 内列偏移
+                const uint32_t ld_smem_B = __cvta_generic_to_shared(bp + ld_smem_B_r * LDB + wn + ld_smem_B_c);
+                LDMATRIX_X2_T(rb[st_reg_B_c][0], rb[st_reg_B_c][1], ld_smem_B);
             }
+
 #pragma unroll
-            for (int j = 0; j < 4; ++j) {
-                uint32_t addr = __cvta_generic_to_shared(bp + (lane % 16) * LDB + wn + j * 8);
-                LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
-            }
+            for (int ld_reg_A_r = 0; ld_reg_A_r < 4; ++ld_reg_A_r) {
 #pragma unroll
-            for (int i = 0; i < 4; ++i) {
-#pragma unroll
-                for (int j = 0; j < 4; ++j) {
-                    HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
+                for (int ld_reg_B_c = 0; ld_reg_B_c < 4; ++ld_reg_B_c) {
+                    const int st_reg_C_r = ld_reg_A_r;
+                    const int st_reg_C_c = ld_reg_B_c;
+                    HMMA16816(acc[st_reg_C_r][st_reg_C_c][0], acc[st_reg_C_r][st_reg_C_c][1],
+                              ra[ld_reg_A_r][0], ra[ld_reg_A_r][1], ra[ld_reg_A_r][2], ra[ld_reg_A_r][3],
+                              rb[ld_reg_B_c][0], rb[ld_reg_B_c][1],
+                              acc[st_reg_C_r][st_reg_C_c][0], acc[st_reg_C_r][st_reg_C_c][1]);
                 }
             }
         }
@@ -80,205 +109,33 @@ __global__ void __launch_bounds__(256) gemm(const half *__restrict__ A, const ha
         compute_tile(0);
         __syncthreads();
     }
+    // 每线程 4x4 个 C 片段. 每片两对 FP16, 两行相隔 8.
+    constexpr int elems_C = 4 * 4 * 4;
 #pragma unroll
-    for (int i = 0; i < 4; ++i) {
+    for (int ld_reg_C_r = 0; ld_reg_C_r < 4; ++ld_reg_C_r) {
 #pragma unroll
-        for (int j = 0; j < 4; ++j) {
-            int offset = (row + m + 16 * i) * N + col + wn + j * 8 + lane % 4 * 2;
-            *reinterpret_cast<uint32_t *>(C + offset) = acc[i][j][0];
-            *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[i][j][1];
+        for (int ld_reg_C_c = 0; ld_reg_C_c < elems_C / (4 * 4); ++ld_reg_C_c) {
+            const int m = wm + lane / 4;
+            const int st_gmem_C_r = row + m + 16 * ld_reg_C_r;
+            const int st_gmem_C_c = lane % 4 * 2;  // 当前 8 列片段内的列偏移
+            const int st_gmem_C = st_gmem_C_r * N + col + wn + ld_reg_C_c * 8 + st_gmem_C_c;
+            *reinterpret_cast<uint32_t *>(C + st_gmem_C) = acc[ld_reg_C_r][ld_reg_C_c][0];
+            *reinterpret_cast<uint32_t *>(C + st_gmem_C + 8 * N) = acc[ld_reg_C_r][ld_reg_C_c][1];
         }
     }
 }
 
 constexpr int Stages = 1, BM = 128, BN = 128, TileK = 32;
 constexpr bool BlockSwizzle = false;
-constexpr int Smem = Stages * TileK * (BM + BN + 8) * sizeof(half);
-#include <cstring>
-#include <cuda_fp16.h>
-#include <cuda_runtime.h>
-#include <stdint.h>
-#include <algorithm>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include <vector>
-
-#include <cuda_fp16.h>
-#include <cublas_v2.h>
-#include <cstdio>
-#include <cstdlib>
-
-namespace {
-void check(cublasStatus_t status, int line) {
-    if (status != CUBLAS_STATUS_SUCCESS) {
-        fprintf(stderr, "cuBLAS line %d: status %d\n", line, int(status));
-        exit(EXIT_FAILURE);
-    }
-}
-#define CHECK(call) check((call), __LINE__)
-
-}  // namespace
-
-void reference_gemm(const half *a, const half *b, float *ref, int M, int N, int K) {
-    cublasHandle_t handle;
-    CHECK(cublasCreate(&handle));
-    // cuBLAS column-major view: C^T = B^T A^T.
-    const float alpha = 1, beta = 0;
-    CHECK(cublasGemmEx(handle,
-                       CUBLAS_OP_N,
-                       CUBLAS_OP_N,
-                       N,
-                       M,
-                       K,
-                       &alpha,
-                       b,
-                       CUDA_R_16F,
-                       N,
-                       a,
-                       CUDA_R_16F,
-                       K,
-                       &beta,
-                       ref,
-                       CUDA_R_32F,
-                       N,
-                       CUBLAS_COMPUTE_32F,
-                       CUBLAS_GEMM_DEFAULT));
-    CHECK(cublasDestroy(handle));
-}
-
-#undef CHECK
-
-void reference_gemm(const half *a, const half *b, float *ref, int M, int N, int K);
-
-namespace {
-constexpr int M = 4096, N = 8192, K = 8192;
+constexpr int BPad = 8;
+constexpr int Smem = Stages * TileK * (BM + BN + BPad) * sizeof(half);
 constexpr int Stripe = BlockSwizzle ? 2048 : N;
 static_assert(M % BM == 0 && N % Stripe == 0 && Stripe % BN == 0 && K % TileK == 0 && K / TileK >= Stages - 1);
 
-void check(cudaError_t status, int line) {
-    if (status != cudaSuccess) {
-        fprintf(stderr, "CUDA line %d: %s\n", line, cudaGetErrorString(status));
-        exit(EXIT_FAILURE);
-    }
-}
-#define CHECK(call) check((call), __LINE__)
-
-void launch(const half *a, const half *b, half *c) {
-    dim3 grid(Stripe / BN, M / BM, N / Stripe);
-    gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
-    CHECK(cudaGetLastError());
-}
-
-// Independent, reproducible inputs. The first case uses small integers to
-// check every result exactly. The second exercises FP16 accumulation error.
-__global__ void fill(half *dst, int size, uint32_t seed, bool exact) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= size) return;
-    uint32_t x = i ^ seed;
-    x = (x ^ (x >> 16)) * 0x7feb352du;
-    x = (x ^ (x >> 15)) * 0x846ca68bu;
-    x ^= x >> 16;
-    float value = exact ? ((x & 1) ? 1.f : -1.f) * (1 + ((x >> 1) & 1)) : float(x >> 8) * 0x1p-24f - 0.5f;
-    dst[i] = __float2half(value);
-}
-
-void init_inputs(half *a, half *b, bool exact) {
-    fill<<<M * K / 256, 256>>>(a, M * K, 0x12345678u, exact);
-    CHECK(cudaGetLastError());
-    fill<<<K * N / 256, 256>>>(b, K * N, 0x9abcdef0u, exact);
-    CHECK(cudaGetLastError());
-}
-
-bool validate(half *a, half *b, half *c, float *ref, bool exact) {
-    std::vector<half> out(M * N);
-    std::vector<float> gold(M * N);
-    CHECK(cudaMemcpy(out.data(), c, M * N * sizeof(half), cudaMemcpyDeviceToHost));
-    CHECK(cudaMemcpy(gold.data(), ref, M * N * sizeof(float), cudaMemcpyDeviceToHost));
-    double err2 = 0, ref2 = 0, max_abs = 0;
-    int nonfinite = 0;
-    for (int i = 0; i < M * N; ++i) {
-        double r = gold[i], diff = __half2float(out[i]) - r;
-        if (!std::isfinite(diff)) {
-            ++nonfinite;
-            continue;
-        }
-        err2 += diff * diff;
-        ref2 += r * r;
-        max_abs = std::max(max_abs, std::abs(diff));
-    }
-    double rel = std::sqrt(err2 / ref2);
-    bool ok = nonfinite == 0 && rel <= (exact ? 0.0 : 0.02);
-    printf("%s count=%d nonfinite=%d max_abs=%.8g rel_L2=%.8g %s\n",
-           exact ? "integer" : "uniform",
-           M * N,
-           nonfinite,
-           max_abs,
-           rel,
-           ok ? "PASS" : "FAIL");
-    return ok;
-}
-
-void benchmark(const half *a, const half *b, half *c) {
-    constexpr int warmup = 5, runs = 7, batch = 3;
-    cudaEvent_t events[runs + 1];
-    for (auto &e : events) CHECK(cudaEventCreate(&e));
-    for (int i = 0; i < warmup; ++i) launch(a, b, c);
-    CHECK(cudaEventRecord(events[0]));
-    for (int i = 0; i < runs; ++i) {
-        for (int j = 0; j < batch; ++j) launch(a, b, c);
-        CHECK(cudaEventRecord(events[i + 1]));
-    }
-    CHECK(cudaEventSynchronize(events[runs]));
-    std::vector<float> ms(runs);
-    printf("warmup=%d runs=%d batch=%d samples_ms:", warmup, runs, batch);
-    for (int i = 0; i < runs; ++i) {
-        CHECK(cudaEventElapsedTime(&ms[i], events[i], events[i + 1]));
-        ms[i] /= batch;
-        printf(" %.6f", ms[i]);
-    }
-    std::sort(ms.begin(), ms.end());
-    const double median = ms[runs / 2];
-    printf("\nmin_ms=%.6f median_ms=%.6f max_ms=%.6f median_TFLOP/s=%.3f\n", ms.front(), median, ms.back(), 2.0 * M * N * K / (median * 1e9));
-    for (auto e : events) CHECK(cudaEventDestroy(e));
-}
-}  // namespace
-
 int main(int argc, char **argv) {
-    cudaDeviceProp prop{};
-    CHECK(cudaGetDeviceProperties(&prop, 0));
-    printf("%s sm_%d%d M=%d N=%d K=%d FP16 inputs/acc/output stages=%d smem=%d\n", prop.name, prop.major, prop.minor, M, N, K, Stages, Smem);
-    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
-    half *a, *b, *c;
-    float *ref;
-    CHECK(cudaMalloc(&a, M * K * sizeof(half)));
-    CHECK(cudaMalloc(&b, K * N * sizeof(half)));
-    CHECK(cudaMalloc(&c, M * N * sizeof(half)));
-    if (argc == 2 && !strcmp(argv[1], "--profile")) {
-        init_inputs(a, b, false);
-        for (int i = 0; i < 6; ++i) launch(a, b, c);
-        CHECK(cudaDeviceSynchronize());
-        CHECK(cudaFree(c));
-        CHECK(cudaFree(b));
-        CHECK(cudaFree(a));
-        return EXIT_SUCCESS;
-    }
-    CHECK(cudaMalloc(&ref, M * N * sizeof(float)));
-    bool ok = true;
-    for (bool exact : {true, false}) {
-        init_inputs(a, b, exact);
-        CHECK(cudaMemset(c, 0xff, M * N * sizeof(half)));
-        launch(a, b, c);
-        reference_gemm(a, b, ref, M, N, K);
-        ok &= validate(a, b, c, ref, exact);
-        if (ok) {
-            benchmark(a, b, c);
-            ok &= validate(a, b, c, ref, exact);
-        }
-    }
-    CHECK(cudaFree(ref));
-    CHECK(cudaFree(c));
-    CHECK(cudaFree(b));
-    CHECK(cudaFree(a));
-    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (Smem > 49152) configure_smem(gemm, Smem);
+    return benchmark(argc, argv, [](auto a, auto b, auto c) {
+        dim3 grid(Stripe / BN, M / BM, N / Stripe);
+        gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
+    }, Stages, Smem);
 }

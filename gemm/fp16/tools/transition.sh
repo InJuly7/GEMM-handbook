@@ -25,15 +25,16 @@ for batch in primary confirm; do
         mkdir "$path"
         src=gemm/fp16/mainline/$name.cu
         if [[ $name == mma_prepacked ]]; then src=gemm/fp16/experiments/src/intermediate/$name.cu; fi
-        if [[ "$batch" == primary ]]; then
-            cp "$src" "$path/"
-        else
-            sed -e 's/0x12345678u/0x51ab03f7u/' -e 's/0x9abcdef0u/0xc26ed941u/' "$src" >"$path/$name.cu"
+        files=("$src" gemm/fp16/benchmark.hpp)
+        if [[ $name == mma_prepacked ]]; then files+=(gemm/fp16/packed.hpp); fi
+        cp --parents "${files[@]}" "$path/"
+        if [[ $batch == confirm ]]; then
+            sed -i -e 's/0x12345678u/0x51ab03f7u/' -e 's/0x9abcdef0u/0xc26ed941u/' "$path/gemm/fp16/benchmark.hpp"
         fi
         (
             cd "$path"
-            sha256sum "$name.cu" >source.sha
-            nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a "$name.cu" -lcublas -o bench >build.log 2>&1 || { cat build.log; exit 1; }
+            sha256sum "${files[@]}" >source.sha
+            nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a "$src" -lcublas -o bench >build.log 2>&1 || { cat build.log; exit 1; }
             cuobjdump -sass bench | gzip >sass.gz
         )
     done

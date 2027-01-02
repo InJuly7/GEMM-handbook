@@ -6,7 +6,7 @@
 
 **本版指标**　读波前已接近 201.33 M，继续改共享读布局的空间很小。每条普通全局读仍对应一条共享写，各 16.777 M。每线程占 88 个寄存器，long_scoreboard 占 15.34%。可以先去掉搬运中间值。
 
-**改哪里**　把 [A/B 的 int4 赋值](../../../../src/legacy/shared/tensor_core/smem_swizzle.hpp#L31)换成 16 B 的 cp.async.ca。每 K=32 提交一组，立即 wait_group 0，再做 CTA 同步。保留一块共享缓冲，单独检验直接拷贝。
+**改哪里**　把 [A/B 的 int4 赋值](../../../../src/legacy/shared/tensor_core/smem_swizzle.hpp#L38)换成 16 B 的 cp.async.ca。每 K=32 提交一组，立即 wait_group 0，再做 CTA 同步。保留一块共享缓冲，单独检验直接拷贝。
 
 **验证标准**　普通读写应转成 16.777 M 条 LDGSTS，检查寄存器、占用和 HMMA。立即等待仍会暴露延迟，因此不要求长依赖同步下降。预计收益中等。
 
@@ -20,7 +20,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-[写入 A](../../../../src/legacy/shared/tensor_core/smem_swizzle.hpp#L24)时用 `ak ^ ((ar & 4) << 1)` 选择半行，[读取 A](../../../../src/legacy/shared/tensor_core/smem_swizzle.hpp#L45)时对逻辑列使用相同 XOR，保持 16 B 对齐。B 继续使用 136 的行宽。
+[写入 A](../../../../src/legacy/shared/tensor_core/smem_swizzle.hpp#L31)时用 `ak ^ ((ar & 4) << 1)` 选择半行，[读取 A](../../../../src/legacy/shared/tensor_core/smem_swizzle.hpp#L52)时对逻辑列使用相同 XOR，保持 16 B 对齐。B 继续使用 136 的行宽。
 
 共享读冲突 134.227 M → 0.027 M，波前 335.55 M → 201.35 M。地址操作令总指令增加约 12 M，HMMA 仍从 80.86% 升至 83.08%。共享写冲突仍有 4.53 M。
 

@@ -4,11 +4,11 @@
 
 ## 捕获范围
 
-- 测量 ID `p03_stage_b`, SHA-256 `2edcc9b41846c75f526e3997d9f3bbe52f06ed22413b64364416b84e5165d2b5`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
+- 测量 ID `p03_stage_b`, 采样 SHA-256 `2edcc9b41846c75f526e3997d9f3bbe52f06ed22413b64364416b84e5165d2b5`, 当前 .cu SHA-256 `771a8dcd918074879150e014fb7142a74e313c79851ff2a66194c92579a4f450`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
 - H20-3e, sm_90a, CUDA 12.8.93, 驱动 580.105.08, NCU 2025.1.1. CUDA Event 预热 5 次, 每序 7 批, 每批 3 次. 输入种子 0x12345678 和 0x9abcdef0. 无 profiler 计时.
 - `p03_stage_b.ncu-rep` 只取均匀随机输入第 6 次匹配启动, kernel replay, cache-control all, clock-control base. KDA `gemm(const __half *, const __half *, __half *, int, int, int)`, 118/123 项有效, 原始 2133 项. 未解析项见 `codex-output/fp16/leet/kda/coverage.json`, 不按 0 处理.
 - 设备与计数来自 `codex-output/fp16/leet/kda/metrics_all_p03_stage_b.json`. `sm__sass_thread_inst_executed_op_hfma_pred_on.avg.peak_sustained` = 128, 每条 HFMA2 为 2 个 FP16 FMA. 按 78 SM 和 1.98 GHz 估算. NCU 实测 SM 时钟 1.828 GHz. 显存峰值用位宽 / 8 乘双倍显存时钟.
-- 静态 SASS `p03_stage_b/sass.gz` 为 HFMA2 x133, LDG x28, STG x32. `kda/stall_hotspots_p03_stage_b.txt` 最热行 `cuda_fp16.hpp:2604` 占 587506/1628627 个 PC 样本, 其中 math_pipe_throttle 有 148085 个. 等待样本不能直接换算成节时.
+- 静态 SASS `p03_stage_b/sass.gz` 为 HFMA2 x133, LDG x28, STG x32. `kda/stall_hotspots_p03_stage_b.txt` 采样时最热行 `cuda_fp16.hpp:2604` 占 587506/1628627 个 PC 样本, 其中 math_pipe_throttle 有 148085 个. 等待样本不能直接换算成节时.
 
 ## 计时与准入
 

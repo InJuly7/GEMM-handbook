@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../vector_b.cu#L10)** 8 个 warp 排成 2x4, 每个覆盖 64x32 个输出. 每 4 个 lane 平分一行的 32 列, 每线程计算相隔 8 行的 8 行, 每行连续 8 列. 每个 K16 面板由两个线程复制 A 的一行, 16 个线程复制 B 的一行. 每线程对 A 和 B 各搬 16 B.
+**[执行分工](../vector_b.cu#L17)** 8 个 warp 排成 2x4, 每个覆盖 64x32 个输出. 每 4 个 lane 平分一行的 32 列, 每线程计算相隔 8 行的 8 行, 每行连续 8 列. 每个 K16 面板由两个线程复制 A 的一行, 16 个线程复制 B 的一行. 每线程对 A 和 B 各搬 16 B.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,15 +41,17 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../vector_b.cu#L23)相对基线 [vector_a](../vector_a.cu) 的差分节选.
+[本版关键代码](../vector_b.cu#L41)相对基线 [vector_a](../vector_a.cu) 的差分节选.
 
 ```diff
-+        const int bk = tid / 16, bn = tid % 16 * 8;
-+            half *bd = sb + (p * 16 + bk) * LDB + bn;
-+            const half *bs = B + (k + p * 16 + bk) * N + col + bn;
--#pragma unroll
--            for (int x = tid; x < 2048; x += 256) sb[p * 2048 + x] = B[(k + p * 16 + x / 128) * N + col + x % 128];
-+            *reinterpret_cast<int4 *>(bd) = *reinterpret_cast<const int4 *>(bs);
+@@ B 的线程起点 @@
+- vector_a.cu#L51  const int ld_gmem_B_r = k + p * 16 + x / 128;
+- vector_a.cu#L52  const int ld_gmem_B_c = x % 128;
++ vector_b.cu#L47  const int ld_gmem_B_r = k + p * 16 + tid / (128 / elems);
++ vector_b.cu#L48  const int ld_gmem_B_c = tid % (128 / elems) * elems;
+@@ 搬运宽度 @@
+- vector_a.cu#L55  sb[p * 2048 + (st_smem_B_r * LDB + st_smem_B_c)] = B[ld_gmem_B_r * N + col + ld_gmem_B_c];
++ vector_b.cu#L52  *reinterpret_cast<int4 *>(st_smem_B) = *reinterpret_cast<const int4 *>(ld_gmem_B);
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -72,7 +74,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** half2 每条线程指令只处理两对元素. 固定的整块形状可让整个 warp 协作处理一个 16x8x16 矩阵乘加.
 
-**策略** 在[本版计算循环](../vector_b.cu#L47)换用 m16n8k16, 让每个 lane 按指令约定装配片段并写回对应元素. 片段映射与 MMA 不可拆开, 寄存器压力可能导致溢出.
+**策略** 在[本版计算循环](../vector_b.cu#L73)换用 m16n8k16, 让每个 lane 按指令约定装配片段并写回对应元素. 片段映射与 MMA 不可拆开, 寄存器压力可能导致溢出.
 
 基线 `vector_b` / A `mma`
 
@@ -90,7 +92,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 四个相邻 lane 在同一次写中相隔 8 列. 缩短间距可能提高单条指令覆盖的扇区利用率.
 
-**策略** 在[本版计算循环](../vector_b.cu#L40)把相邻 lane 的列间距改成 2, 同步调整 B 读取和 C 写回的列号. 代价是原来的连续共享读可能被拆开.
+**策略** 在[本版计算循环](../vector_b.cu#L62)把相邻 lane 的列间距改成 2, 同步调整 B 读取和 C 写回的列号. 代价是原来的连续共享读可能被拆开.
 
 基线 `vector_b` / B `q01_lanes`
 

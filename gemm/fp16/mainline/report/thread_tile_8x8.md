@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../thread_tile_8x8.cu#L10)** 8 个 warp 排成 2x4, 每个覆盖 64x32 个输出. 每 4 个 lane 平分一行的 32 列, 每线程计算相隔 8 行的 8 行, 每行连续 8 列. 每步沿 K 读 8 个 A 标量和 4 个 B 的 half2, 更新 32 个 half2 累加器.
+**[执行分工](../thread_tile_8x8.cu#L17)** 8 个 warp 排成 2x4, 每个覆盖 64x32 个输出. 每 4 个 lane 平分一行的 32 列, 每线程计算相隔 8 行的 8 行, 每行连续 8 列. 每步沿 K 读 8 个 A 标量和 4 个 B 的 half2, 更新 32 个 half2 累加器.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,19 +41,15 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../thread_tile_8x8.cu#L16)相对基线 [thread_tile_4x8](../thread_tile_4x8.cu) 的差分节选.
+[本版关键代码](../thread_tile_8x8.cu#L29)相对基线 [thread_tile_4x8](../thread_tile_4x8.cu) 的差分节选.
 
 ```diff
 -    const int row = blockIdx.y * 64, col = blockIdx.x * 128;
--    const int wm = (warp % 2) * 32, wn = (warp / 2) * 32;
 +    const int row = blockIdx.y * 128, col = blockIdx.x * 128;
+-    const int wm = (warp % 2) * 32, wn = (warp / 2) * 32;
 +    const int wm = (warp % 2) * 64, wn = (warp / 2) * 32;
--    half2 acc[4][4] = {};
-+    half2 acc[8][4] = {};
--            for (int i = 0; i < 4; ++i) {
-+            for (int i = 0; i < 8; ++i) {
--    for (int i = 0; i < 4; ++i) {
-+    for (int i = 0; i < 8; ++i) {
+-    constexpr int rows = 4, cols = 8, pair = 2;
++    constexpr int rows = 8, cols = 8, pair = 2;
 -constexpr int Stages = 0, BM = 64, BN = 128, TileK = 32;
 +constexpr int Stages = 0, BM = 128, BN = 128, TileK = 32;
 ```
@@ -78,7 +74,7 @@ M 方向的 CTA 高度从 64 扩至 128, 同一 B 元素复用次数翻倍. 虽�
 
 **分析** 同一行的 A 被多个 lane 和 warp 请求. 即使命中缓存, 重复的加载指令和地址计算仍需发射.
 
-**策略** 在[本版计算循环](../thread_tile_8x8.cu#L28)由 CTA 协作把 128x32 的 A 分两片暂存到共享内存, 供各 warp 读取. 代价是同步和潜在的 bank 冲突.
+**策略** 在[本版计算循环](../thread_tile_8x8.cu#L44)由 CTA 协作把 128x32 的 A 分两片暂存到共享内存, 供各 warp 读取. 代价是同步和潜在的 bank 冲突.
 
 基线 `thread_tile_8x8` / A `stage_a`
 

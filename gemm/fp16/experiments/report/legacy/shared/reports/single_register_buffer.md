@@ -4,9 +4,9 @@
 
 ## 建议的优化方向 · 双套 RA、RB 交替，提前一片加载
 
-**本版指标**　两处 HMMA 行合计有 46,420 个 short_scoreboard 样本。当前 [读写索引都为 0](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L105)，下一片装载会覆盖本片，所以每次都要先装完再消费。三级共享能提前搬入数据，无法解除这处寄存器覆盖约束。
+**本版指标**　两处 HMMA 行合计有 46,420 个 short_scoreboard 样本。当前 [读写索引都为 0](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L112)，下一片装载会覆盖本片，所以每次都要先装完再消费。三级共享能提前搬入数据，无法解除这处寄存器覆盖约束。
 
-**改哪里**　把 [片段读取](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L151)和 [HMMA](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L172) 交错。序言预装片段 0，稳态装片段 1 时保留片段 0 计算，随后交换索引，末片排空。固定共享级数、K 分块、缓存策略和写回。
+**改哪里**　把 [片段读取](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L158)和 [HMMA](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L179) 交错。序言预装片段 0，稳态装片段 1 时保留片段 0 计算，随后交换索引，末片排空。固定共享级数、K 分块、缓存策略和写回。
 
 **验证标准**　目标是短依赖低于单套版、HMMA 高于 86.14%，而 LDSM 保持 67.109 M。双套会多占寄存器，需用发射活跃和整核时间判断是否值得。预计收益中等。
 
@@ -20,7 +20,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-[RA 和 RB](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L105)各只有一套，读写索引都为 0。每个 K=16 片段先执行 [LDSM](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L151) 再由 [HMMA](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L172) 消费，下一片覆盖同一套寄存器。三级共享、填充和 XOR 保留。
+[RA 和 RB](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L112)各只有一套，读写索引都为 0。每个 K=16 片段先执行 [LDSM](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L158) 再由 [HMMA](../../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L179) 消费，下一片覆盖同一套寄存器。三级共享、填充和 XOR 保留。
 
 相比前页，总指令降到 402.03 M，但可发射 warp 从 0.355 降到 0.275，短依赖上升至 10.49%。本页无直接父版，下一步才是配对实验。
 

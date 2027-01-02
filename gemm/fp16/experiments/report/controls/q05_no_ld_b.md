@@ -2,7 +2,7 @@
 
 **双路异步搬运下改回手动拼装 B 片段**
 
-[路线表](README.md) · [本版代码](../../src/controls/q05_no_ld_b.cu#L67) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L304) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/controls/q05_no_ld_b.cu#L74) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L304) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 6.9729 ms，78.84 TFLOP/s。
 
@@ -52,7 +52,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `q05_no_ld_b.cu:74` 占 236000/463456 个 PC 样本，其中 `math_pipe_throttle` 有 184944 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `q05_no_ld_b.cu:74` 占 236000/463456 个 PC 样本，其中 `math_pipe_throttle` 有 184944 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HMMA ×32、LDGDEPBAR ×1、LDGSTS ×4、LDSM ×8、STG ×32。下表来自动态计数器。
 
@@ -87,6 +87,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet gemm/fp16/experiments/src/controls/q05_no_ld_b.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet/q05_no_ld_b.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `1097eb3af81eca15917d6e131831566fc53c4701eee653cce4a0500eb061142d`。
+源码 SHA-256 为 `ea8ad7c9a2a303a723234bfc8944af370ff97997510b9a9126d2c63b76d200eb`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `0fe15f6389dd9b12834cddc9f0cae878c360f7d9ab3023ba1eee2dbcf2cf3f5e`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `0fe15f6389dd9b12834cddc9f0cae878c360f7d9ab3023ba1eee2dbcf2cf3f5e`。

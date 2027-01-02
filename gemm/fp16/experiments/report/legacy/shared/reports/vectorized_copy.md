@@ -6,7 +6,7 @@
 
 **本版指标**　全局读已是 16.777 M，每请求 16 个扇区符合 512 B 连续访问。共享读指令却有约 96 倍，mio_throttle 占 33.37%，总指令 6914.54 M。再扩大全局读取宽度无法减少内积里的取数。
 
-**改哪里**　将 [每线程 half2 内积](../../../../src/legacy/shared/simt/vectorized_copy.hpp#L36)改成每 warp 算 64×32。每个 K=16 面板先手动组装 A、B 片段，再用 m16n8k16 覆盖 4×4 个子块，保留原全局拷贝和共享跨度。
+**改哪里**　将 [每线程 half2 内积](../../../../src/legacy/shared/simt/vectorized_copy.hpp#L43)改成每 warp 算 64×32。每个 K=16 面板先手动组装 A、B 片段，再用 m16n8k16 覆盖 4×4 个子块，保留原全局拷贝和共享跨度。
 
 **验证标准**　应出现 HMMA，总指令和共享读波前应一起降，全局读扇区应不变。手动拼片段会增加局部开销，要检查寄存器和 mio_throttle。整步潜力大。
 
@@ -20,7 +20,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 1.3206%（限 2%）。
 
-[线程映射](../../../../src/legacy/shared/simt/vectorized_copy.hpp#L22)用两个线程覆盖 A 的一行、16 个线程覆盖 B 的一行。[int4 拷贝](../../../../src/legacy/shared/simt/vectorized_copy.hpp#L31)让每线程一次搬 8 个 half，依赖本形状下的 16 B 对齐。
+[线程映射](../../../../src/legacy/shared/simt/vectorized_copy.hpp#L29)用两个线程覆盖 A 的一行、16 个线程覆盖 B 的一行。[int4 拷贝](../../../../src/legacy/shared/simt/vectorized_copy.hpp#L38)让每线程一次搬 8 个 half，依赖本形状下的 16 B 对齐。
 
 全局读请求从 134.218 M 降至 16.777 M。每请求扇区从 2 增到 16，符合每 warp 从 64 B 增到 512 B，总扇区没变。long_scoreboard 从 19.70% 降至 5.86%，mio_throttle 升至 33.37%。
 

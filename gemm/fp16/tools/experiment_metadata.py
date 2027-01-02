@@ -160,7 +160,7 @@ def main():
 
     # The shared driver defines fill() for inputs. It is not a GEMM variant.
     kernels = {p for p in (root / "src").rglob("*") if p.suffix in {".cu", ".cuh", ".hpp", ".h"}
-               and "__global__" in p.read_text()} - {root / "src/legacy/shared/main.cu"}
+               and "__global__" in p.read_text()} - {root / "src/legacy/cooperative.hpp"}
     if paths != kernels:
         raise ValueError(f"untracked or missing experiment kernels: {paths ^ kernels}")
 

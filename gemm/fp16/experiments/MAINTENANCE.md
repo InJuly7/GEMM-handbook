@@ -9,9 +9,15 @@ Codex 接手时, 先按[主线来源](MAINLINE.md)查已有实验, 再读对应�
 3. 登记时必须建同名记录 `report/controls/<ID>.md`, 还原实验用 `report/restore/<ID>.md`. 可链接本轮记录. 未测时标题写 `# <ID> 待测`, 正文写假设. 按[复测方法](../README.md#复测)验证后更新标题, 记录结果, 去向, 重试条件和证据路径. 产物放到主工作区独立的 `codex-output/<任务>/`, 不覆盖旧采样.
 4. 在仓库根目录执行下方检查. 若改变维护方式, 同步本页和索引生成器.
 
-## 单文件约定
+## 公共驱动
 
-Humming 来源的 54 份程序均须能复制到空目录, 只用 CUDA SDK 与标准库编译运行. GEMM 入口名统一为 `gemm_fp16_` 加源码文件名去掉 `.cu`，定义、启动、动态共享内存设置和 NCU 过滤器使用同一名称。使用现有大写 PTX 宏名. 改动时核对[源码和 SASS](../tools/standalone.py), 先用独立 OUT 采集. 目标指令改变需重测计时、复测及 KDA, 不沿用[旧指纹](report/standalone/README.md). 新实验待测时保留同名记录, 不向已签名的采样表填入占位数值.
+常规程序在 GEMM 上方写明 A/B/C 的 shape、dtype、默认 M/N/K、CTA 和 warp 分工及实际启动示例. 在文件顶部按相对路径引入 [benchmark.hpp](../benchmark.hpp), 底部保留自己的 `main`. 参考 [grid_312](../mainline/grid_312.cu), 在传给 `benchmark` 的 Lambda 里写清 grid、block、动态共享内存和实参. 不用宏隐藏启动.
+
+预排 B 的版本还要引入 [packed.hpp](../packed.hpp). 参考 [mma_prepacked](src/intermediate/mma_prepacked.cu) 给工作区做值初始化, 按需选择布局和 TMA 描述符. Lambda 按引用捕获同一个工作区, 初始化和分配放在计时外. 旧版协作启动用 [cooperative.hpp](src/legacy/cooperative.hpp), 在各自的 main 里组装参数并调用 `cudaLaunchCooperativeKernel`.
+
+单独复现用 [materialize.py](../tools/materialize.py) 导出源码及依赖. 新采集记录所有依赖头的哈希. [迁移清单](../tools/driver_manifest.json)绑定历史采样与当前 Lambda 实现, 不要改写历史样本以适配新实现.
+
+Humming 来源的 54 份程序除本地公共驱动外只用 CUDA SDK 与标准库. GEMM 入口名统一为 `gemm_fp16_` 加源码文件名去掉 `.cu`，定义、启动、动态共享内存设置和 NCU 过滤器使用同一名称。使用现有大写 PTX 宏名. 改动时核对[源码和 SASS](../tools/standalone.py), 先用独立 OUT 采集. 目标指令改变需重测计时、复测及 KDA, 不沿用[旧指纹](report/standalone/README.md). 新实验待测时保留同名记录, 不向已签名的采样表填入占位数值.
 
 ## 文件头
 

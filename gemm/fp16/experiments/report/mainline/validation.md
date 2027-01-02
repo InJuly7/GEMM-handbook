@@ -1,6 +1,6 @@
 # FP16 GEMM / 初筛独立复测
 
-Humming 数据属于改写前的模板版. 现行单文件实现见[新计时与采样](../standalone/README.md).
+Humming 数据属于改写前的模板版. 提取公共驱动前的实现见[新计时与采样](../standalone/README.md).
 
 [现行路线](../../../mainline/report/README.md) / [历史采样](README.md) / [准入规则](../../../../../.agents/skills/kernel-tune/scripts/compare.py)
 

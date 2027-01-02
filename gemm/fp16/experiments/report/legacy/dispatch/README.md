@@ -18,7 +18,7 @@
 
 ## 建议阅读顺序
 
-1. [起点和布局](../../../src/legacy/dispatch/bridge.cu) 从上轮随机输入中位数最低的 `register_reuse` 出发。先分别取消 CTA 分条和 warp 蛇形遍历，再用 [flat_weight.hpp](../../../src/legacy/dispatch/flat_weight.hpp#L33) 统一 B 的布局与矩阵片段加载，改成 156 个常驻 CTA，最后单独比较 L2 预取提示。起点和 LeetCUDA 原版在上次测试中的机器码一致。
+1. [起点和布局](../../../src/legacy/dispatch/bridge.cu) 从上轮随机输入中位数最低的 `register_reuse` 出发。先分别取消 CTA 分条和 warp 蛇形遍历，再用 [flat_weight.hpp](../../../src/legacy/dispatch/flat_weight.hpp#L39) 统一 B 的布局与矩阵片段加载，改成 156 个常驻 CTA，最后单独比较 L2 预取提示。起点和 LeetCUDA 原版在上次测试中的机器码一致。
 2. [计算路径](../../../../tools/legacy/SM90/variants.py#L34) 在 Humming 内固定 CTA 和 warp 形状，比较 MMA 与 WGMMA。简洁的通过链是 [humming_mma](../../../../../../codex-output/humming-steps/src/humming_mma/kernel.cu) → [square_wgmma](../../../../../../codex-output/humming-steps/src/square_wgmma/kernel.cu) → [square_stream](../../../../../../codex-output/humming-steps/src/square_stream/kernel.cu)，耗时 5.9153 → 4.0436 → 3.9192 ms。
 3. [恢复终点](../../../../tools/legacy/SM90/variants.py#L38) 在目标宽分块上依次启用 A、B、通道缩放的 TMA 加载，TMA 写回，warp 专职分工，M 方向分组，最后启用 Stream-K。部分相邻步骤有回退，详见[判定记录](../../../../../../codex-output/humming-steps/edges/)。
 
@@ -55,7 +55,7 @@
 - Humming [2c3631b](../../../../../../third-party/humming/humming/kernel/humming.py#L464) 上游限制权重位宽。复用用户的实验方法，仅在临时副本放行 FP16 × FP16 并为 JIT 加行号，[补丁](../../../../../../codex-output/humming-steps/experiment.diff)未更改上游 CUDA 算法。无量化，通道缩放为 1。输入、累加、输出均为 FP16。
 - [运行时选择](../../../../../../third-party/humming/humming/kernel/humming.py#L717) 的 M 区间为 [392, 1073741824)，CTA 64×256×32，warp 64×64×32，3 stages，78 SM × 2 CTA，raster_group_m=36。终点通过默认分发执行，并核对显式配置的 kernel ID。[生产者与消费者](../../../../../../third-party/humming/humming/include/humming/kernel/humming_ws.cuh#L78) 各 128 线程。见 [TMA](../../../../../../third-party/humming/humming/include/humming/memory/g2s_pipeline.cuh#L175)、[WGMMA](../../../../../../third-party/humming/humming/include/humming/mma/wgmma.cuh#L129) 和 [写回](../../../../../../third-party/humming/humming/include/humming/epilogue/pipeline.cuh#L81)。
 - A[M,K]、B[K,N]、C[M,N] 行主序。Humming [权重转换](../../../../../../third-party/humming/humming/transform.py#L463) 后按 [K/8,N,8] 存放。单独测得两次数据重排约 0.762 ms。含重排一行直接计时两次拷贝加前向，使用预分配缓冲区，排除 JIT、分配和建层。每次都校验实际使用的 B 与原矩阵逐元素相等。
-- 复用 [输入生成](../../../src/legacy/shared/main.cu#L38) 与 [cuBLAS FP32 参考](../../../src/legacy/shared/cublas.cu)。种子 0x12345678 和 0x9abcdef0，小整数 ±1/±2 完全一致。均匀随机 [-0.5,0.5) 相对 L2 阈值 2%，起点 0.3318%，终点 0.3304%。每次预填 NaN，全量检查 33,554,432 个输出。
+- 复用 [输入生成](../../../../benchmark.hpp#L111) 与 [cuBLAS FP32 参考](../../../src/legacy/shared/cublas.cu)。种子 0x12345678 和 0x9abcdef0，小整数 ±1/±2 完全一致。均匀随机 [-0.5,0.5) 相对 L2 阈值 2%，起点 0.3318%，终点 0.3304%。每次预填 NaN，全量检查 33,554,432 个输出。
 - [环境](../../../../../../codex-output/humming-steps/env.txt) 为 NVIDIA H20-3e，驱动 580.105.08，CUDA 12.8.93，PyTorch 2.8.0，sm_90a。桥接版本使用 NVCC -O3，Humming 使用 NVRTC 和 ptxas -O3，均带行号。三轮独立进程按正序、逆序、正序运行，5 次预热后取 7 批 × 3 次的 CUDA Event 均值，共 21 个批均值取中位数。未锁频，[100 ms 采样](../../../../../../codex-output/humming-steps/gpu.csv)记录运行期间 SM 1980 MHz、显存 3201 MHz。
 - [9 份 NCU 原始报告](../../../../../../codex-output/humming-steps/ncu/) 单独使用均匀随机输入，预热后仅在一次目标调用前后打开 profiler。NCU 2025.1.1，full、39 passes、kernel replay、cache all、clock base，平均 SM 频率约 1.64–1.65 GHz。按 [KDA 对比表](../../../../../../codex-output/humming-steps/kda/compare_register_reuse_vs_humming_mma_vs_wide_warp_vs_wgmma_vs_grouped_raster_vs_humming_vs_square_wgmma_vs_square_stream_vs_thin_stream.txt) 分析，未用 replay 耗时计算加速。各版 [118/123 项有效](../../../../../../codex-output/humming-steps/kda/coverage.json)，已补采 FMA 指标，剩余五项不在[本机查询清单](../../../../../../codex-output/humming-steps/metrics.gz)中，记 N/A。另有 6 项 CTC 计数不可读。
 
@@ -64,7 +64,7 @@
 <details>
 <summary>如何复现</summary>
 
-在空闲 H20-3e 的新工作目录中放入 `gemm/fp16/experiments/src/legacy/` 下的 `shared/` 和 `dispatch/`。将 `gemm/fp16/tools/legacy/` 复制为工作目录中的 `tools/`，并保留仓库的 `third-party/humming/` 相对路径。使用 CUDA 12.8、PyTorch 2.8.0+cu128、cuda-bindings 12.9.11 和 cuda-pathfinder 1.10.2。脚本只修改工作目录下的临时副本。将下列输出目录带回项目根目录后再做离线分析。
+在空闲 H20-3e 的新工作目录中放入 `gemm/fp16/experiments/src/legacy/` 下的 `shared/` 和 `dispatch/`. 另将 [benchmark.hpp](../../../../benchmark.hpp) 复制为工作目录下的 `shared/benchmark.hpp`, 构建脚本用 `-DFP16_SCRATCH` 选择此副本. 将 `gemm/fp16/tools/legacy/` 复制为工作目录中的 `tools/`，并保留仓库的 `third-party/humming/` 相对路径。使用 CUDA 12.8、PyTorch 2.8.0+cu128、cuda-bindings 12.9.11 和 cuda-pathfinder 1.10.2。脚本只修改工作目录下的临时副本。将下列输出目录带回项目根目录后再做离线分析。
 
 ```bash
 export OUT=codex-output/humming-rerun

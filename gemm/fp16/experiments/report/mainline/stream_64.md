@@ -4,7 +4,7 @@
 
 NCU `ncuF/stream_64.ncu-rep`, KDA 118/123. `sm__ops_path_tensor_op_hgmma_src_fp16_sparsity_off.avg.peak_sustained` 为 1024 FLOP/SM/周期.
 
-源码 SHA-256 `d1fb6df216e35faf76e355ebe4eecaabbb6e0729306b91edc17be40ef31a27c7`, 目标指令 SHA-256 `2b29836b08b97d944c4d0d1600408e92dcb259723a092e930b86402661654059`. ATOMG ×1、HGMMA ×8、LDG ×96、LDGDEPBAR ×4、LDGSTS ×16、STG ×65.
+当前 .cu SHA-256 `97e2e75ab4de10121505d387531a4aacd3e164523e194a4df762d67fab42f0b6`, 提取前源码 SHA-256 `d1fb6df216e35faf76e355ebe4eecaabbb6e0729306b91edc17be40ef31a27c7`, 目标指令 SHA-256 `2b29836b08b97d944c4d0d1600408e92dcb259723a092e930b86402661654059`. ATOMG ×1、HGMMA ×8、LDG ×96、LDGDEPBAR ×4、LDGSTS ×16、STG ×65.
 
 ### grid_312 -> stream_64
 

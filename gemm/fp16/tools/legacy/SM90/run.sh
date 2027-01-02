@@ -26,7 +26,7 @@ prepare() {
 measure() {
     idle
     { nvcc --version; ncu --version; nvidia-smi; } > "$OUT/env.txt"
-    sha256sum shared/{instructions.hpp,main.cu,cublas.cu,launch.hpp,experiments/register_reuse.hpp} dispatch/*.{cu,hpp} tools/SM90/*.{py,sh} > "$OUT/hashes.txt"
+    sha256sum shared/{benchmark.hpp,instructions.hpp,main.cu,cublas.cu,launch.hpp,experiments/register_reuse.hpp} dispatch/*.{cu,hpp} tools/SM90/*.{py,sh} > "$OUT/hashes.txt"
     nvidia-smi --query-gpu=timestamp,index,name,clocks.sm,clocks.mem,power.draw,utilization.gpu,memory.used --format=csv -lms 100 > "$OUT/gpu.csv" &
     mon=$!
     trap 'kill "$mon" 2>/dev/null || true' EXIT

@@ -28,8 +28,8 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 |---|---|---|---|
 | Grid / Block | 2048x1x1 / 128x1x1 | 寄存器/线程 | 163 |
 | CTA Tile | 64x256x32 | SMEM/CTA | 93 KiB, 另有驱动保留 1 KiB |
-| [源码 Warp Tile](../../src/intermediate/wgmma_wide.cu#L17) | 64x64x32 | 实测 Occupancy | 12.486% |
-| [单条 WGMMA](../../src/intermediate/wgmma_wide.cu#L38) | 64x64x16 | Warpgroup Tile | 64x256x32 |
+| [源码 Warp Tile](../../src/intermediate/wgmma_wide.cu#L12) | 64x64x32 | 实测 Occupancy | 12.486% |
+| [单条 WGMMA](../../src/intermediate/wgmma_wide.cu#L33) | 64x64x16 | Warpgroup Tile | 64x256x32 |
 | Pipeline Stages | 3 | 计算路径 | HGMMA FP16 |
 
 耗时取正逆序共 14 个批均值的合并中位数. 节时 G 为两序各自按中位数计算的节时率均值. 耗时占比为 1 - G, 加速比为 1 / (1 - G).
@@ -46,18 +46,19 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/wgmma_wide.cu#L36)相对基线 [consumer_unroll](../../src/intermediate/consumer_unroll.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/wgmma_wide.cu#L31)相对基线 [consumer_unroll](../../src/intermediate/consumer_unroll.cu) 的差分节选.
 
 ```diff
-@@ -17,2 +17,2 @@
+@@ -12,2 +12,2 @@
 -constexpr int BM = 128, BN = 128, WN = 32, Grid = 2048;
 -constexpr int Stages = 3, Threads = 256, MathThreads = 256;
 +constexpr int BM = 64, BN = 256, WN = 64, Grid = 2048;
 +constexpr int Stages = 3, Threads = 128, MathThreads = 128;
-@@ -30,28 +31,44 @@
+@@ -42,4 +47,16 @@
 +            WGMMA_M64N64K16_F16F16F16(reg[j], db, da);
+@@ -47,6 +64 @@
 +        WGMMA_COMMIT_GROUP();
-@@ -61,11 +77,0 @@
+@@ -56,8 +67,3 @@
 -            for (int i = 0; i < 4; ++i) HMMA16816(reg[i][j], frag.a[i], frag.b[j]);
 @@ -129,3 +133,2 @@
 +                mma.issue(stage_addr(stage), k16, warp);
@@ -82,7 +83,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 固定网格使一个 CTA 能处理多个输出块, 有机会摊薄启动和初始化开销. 2048 除以 156 仍余 20 块.
 
-**策略** 对照[本版代码](../../src/intermediate/wgmma_wide.cu#L17), 将 Grid 从 2048 改到 156, 复用现有调度循环. 检查资源驻留率和最后一轮的不均衡.
+**策略** 对照[本版代码](../../src/intermediate/wgmma_wide.cu#L12), 将 Grid 从 2048 改到 156, 复用现有调度循环. 检查资源驻留率和最后一轮的不均衡.
 
 基线 `wgmma_wide` / A `wgmma_persistent`
 

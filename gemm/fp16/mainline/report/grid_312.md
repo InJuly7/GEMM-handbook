@@ -18,14 +18,14 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../grid_312.cu#L34)** 256 线程按 16 B 搬运 A/B, cp.async 提交后等待并在 CTA 内同步. 两个 warpgroup 沿 M 各算 64 行, 每个 K32 发两条 K16 WGMMA SS. 等待组完成后复用共享槽. 每 warp 写 16 行, 每线程持有 32 对 FP16. 每 CTA 按网格步长处理 6 或 7 个完整块.
+**[执行分工](../grid_312.cu#L41)** 256 线程按 16 B 搬运 A/B, cp.async 提交后等待并在 CTA 内同步. 两个 warpgroup 沿 M 各算 64 行, 每个 K32 发两条 K16 WGMMA SS. 等待组完成后复用共享槽. 每 warp 写 16 行, 每线程持有 32 对 FP16. 每 CTA 按网格步长处理 6 或 7 个完整块.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
 | Grid / Block | 312x1x1 / 256x1x1 | 寄存器/线程 | 62 |
 | CTA Tile | 128x128x32 | SMEM/CTA | 32 KiB, 另有驱动保留 1 KiB |
 | Warp Tile | 16x128 输出片段 | 实测 Occupancy | 48.288% |
-| [单条 WGMMA](../grid_312.cu#L20) | 64x128x16 | Warpgroup Tile | 64x128x32 |
+| [单条 WGMMA](../grid_312.cu#L21) | 64x128x16 | Warpgroup Tile | 64x128x32 |
 | Pipeline Stages | 2 | 计算路径 | HGMMA FP16 |
 
 耗时取正逆序共 14 个批均值的合并中位数. 节时 G 为两序各自按中位数计算的节时率均值. 耗时占比为 1 - G, 加速比为 1 / (1 - G).
@@ -42,16 +42,16 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../grid_312.cu#L37)相对基线 [wgmma_panel](../wgmma_panel.cu) 的差分节选.
+[本版关键代码](../grid_312.cu#L44)相对基线 [wgmma_panel](../wgmma_panel.cu) 的差分节选.
 
 ```diff
 @@ 领取输出块 @@
-- wgmma_panel.cu#L36  const int row = blockIdx.y * 128, col = blockIdx.x * 128;
-+ grid_312.cu#L37  for (int tile = blockIdx.x; tile < (M / 128) * (N / 128); tile += gridDim.x) {
-+ grid_312.cu#L38  const int row = tile / (N / 128) * 128, col = tile % (N / 128) * 128;
+- wgmma_panel.cu#L42  const int row = blockIdx.y * 128, col = blockIdx.x * 128;
++ grid_312.cu#L44  for (int tile = blockIdx.x; tile < (M / 128) * (N / 128); tile += gridDim.x) {
++ grid_312.cu#L45  const int row = tile / (N / 128) * 128, col = tile % (N / 128) * 128;
 @@ 启动配置 @@
-- wgmma_panel.cu#L181  dim3 grid(Stripe / BN, M / BM, N / Stripe);
-+ grid_312.cu#L184  dim3 grid(312);
+- wgmma_panel.cu#L138  dim3 grid(Stripe / BN, M / BM, N / Stripe);
++ grid_312.cu#L140  dim3 grid(312);
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -75,7 +75,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 尾轮只剩 176 块, 切分可均衡工作量, 但部分和及归约增加寄存器和全局流量.
 
-**策略** 对照[本版代码](../grid_312.cu#L37), 按 145 个 K32 分段, 末到 CTA 归约. 保留原寄存器约束.
+**策略** 对照[本版代码](../grid_312.cu#L44), 按 145 个 K32 分段, 末到 CTA 归约. 保留原寄存器约束.
 
 基线 `grid_312`, 优化版 `panel_stream`. NCU 独立采集.
 
@@ -93,7 +93,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 当前接近四 CTA 的寄存器预算. 编译约束可能改变调度或引起 spill.
 
-**策略** 对照[本版代码](../grid_312.cu#L34), 仅将 launch_bounds 设为 (256, 4), 仍按完整块执行.
+**策略** 对照[本版代码](../grid_312.cu#L41), 仅将 launch_bounds 设为 (256, 4), 仍按完整块执行.
 
 基线 `grid_312`, 优化版 `cap_64`. NCU 独立采集.
 
@@ -123,7 +123,7 @@ A 与 B 分别测过, 在同一批次直接对本版测组合.
 
 **分析** 单拆尾波增至 76 个寄存器, 驻留率降到 30.879%. 需要同时约束资源, 风险是 spill.
 
-**策略** 对照[本版代码](../grid_312.cu#L37), 保持 312 个 CTA, 对尾波分段并指定每 SM 至少四个 CTA 的编译预算.
+**策略** 对照[本版代码](../grid_312.cu#L44), 保持 312 个 CTA, 对尾波分段并指定每 SM 至少四个 CTA 的编译预算.
 
 基线 `grid_312`, 优化版 `stream_64`. NCU 独立采集.
 

@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../vector_a.cu#L10)** 8 个 warp 排成 2x4, 每个覆盖 64x32 个输出. 每 4 个 lane 平分一行的 32 列, 每线程计算相隔 8 行的 8 行, 每行连续 8 列. 每个 K16 面板中, 两个线程合作拷贝 A 的一行, 每线程用 int4 搬 16 B. B 仍逐个 half 搬运.
+**[执行分工](../vector_a.cu#L17)** 8 个 warp 排成 2x4, 每个覆盖 64x32 个输出. 每 4 个 lane 平分一行的 32 列, 每线程计算相隔 8 行的 8 行, 每行连续 8 列. 每个 K16 面板中, 两个线程合作拷贝 A 的一行, 每线程用 int4 搬 16 B. B 仍逐个 half 搬运.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,21 +41,17 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../vector_a.cu#L22)相对基线 [stage_b](../stage_b.cu) 的差分节选.
+[本版关键代码](../vector_a.cu#L43)相对基线 [stage_b](../stage_b.cu) 的差分节选.
 
 ```diff
-+        const int ar = tid / 2, ak = tid % 2 * 8;
-+        const int physical = ak;
--#pragma unroll
--            for (int x = tid; x < 2048; x += 256) {
--                sa[p * 2048 + x] = A[(row + x / 16) * K + k + p * 16 + x % 16];
--                sb[p * 2048 + x] = B[(k + p * 16 + x / 128) * N + col + x % 128];
--            }
-+            half *ad = sa + p * 2048 + ar * 16 + physical;
-+            const half *as = A + (row + ar) * K + k + p * 16 + ak;
-+            *reinterpret_cast<int4 *>(ad) = *reinterpret_cast<const int4 *>(as);
-+#pragma unroll
-+            for (int x = tid; x < 2048; x += 256) sb[p * 2048 + x] = B[(k + p * 16 + x / 128) * N + col + x % 128];
+@@ A 的线程起点 @@
+- stage_b.cu#L42  const int ld_gmem_A_r = row + x / 16;
+- stage_b.cu#L43  const int ld_gmem_A_c = x % 16;
++ vector_a.cu#L40  const int ld_gmem_A_r = row + tid / (16 / elems);
++ vector_a.cu#L41  const int ld_gmem_A_c = tid % (16 / elems) * elems;
+@@ 搬运宽度 @@
+- stage_b.cu#L46  sa[p * 2048 + (st_smem_A_r * 16 + st_smem_A_c)] = A[ld_gmem_A_r * K + k + p * 16 + ld_gmem_A_c];
++ vector_a.cu#L46  *reinterpret_cast<int4 *>(st_smem_A) = *reinterpret_cast<const int4 *>(ld_gmem_A);
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -78,7 +74,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 每个 K16 面板里, 一个线程用一次向量拷贝处理 A, 却要为 B 做 8 次标量拷贝. B 成了搬运指令的主要来源.
 
-**策略** 在[本版计算循环](../vector_a.cu#L34)将 16 个线程分配给 B 的同一行, 每线程连续复制 16 B. 向量地址须对齐, 并须复查共享写冲突和 DRAM 读取量.
+**策略** 在[本版计算循环](../vector_a.cu#L55)将 16 个线程分配给 B 的同一行, 每线程连续复制 16 B. 向量地址须对齐, 并须复查共享写冲突和 DRAM 读取量.
 
 基线 `vector_a` / A `vector_b`
 

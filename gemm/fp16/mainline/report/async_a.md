@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../async_a.cu#L22)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程分别搬运两个 16 B 的 A 和 B 向量. A 发 cp.async.ca, B 同步搬运. 每个 K32 提交并等待后做 CTA 同步. A 用 ldmatrix, B 手动组装.
+**[执行分工](../async_a.cu#L29)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程分别搬运两个 16 B 的 A 和 B 向量. A 发 cp.async.ca, B 同步搬运. 每个 K32 提交并等待后做 CTA 同步. A 用 ldmatrix, B 手动组装.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,17 +41,17 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../async_a.cu#L43)相对基线 [pad_b](../pad_b.cu) 的差分节选.
+[本版关键代码](../async_a.cu#L58)相对基线 [pad_b](../pad_b.cu) 的差分节选.
 
 ```diff
-@@ -9,0 +10,3 @@
+@@ -10,0 +11,3 @@
 +#define CP_ASYNC_COMMIT_GROUP() asm volatile("cp.async.commit_group;\n" ::)
 +#define CP_ASYNC_WAIT_GROUP(n) asm volatile("cp.async.wait_group %0;\n" ::"n"(n))
 +#define CP_ASYNC_CA(dst, src, bytes) asm volatile("cp.async.ca.shared.global [%0], [%1], %2;\n" ::"r"(dst), "l"(src), "n"(bytes))
-@@ -40 +43 @@
--            *reinterpret_cast<int4 *>(ad) = *reinterpret_cast<const int4 *>(as);
-+            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(ad)), as, 16);
-@@ -42,0 +46,2 @@
+@@ -55 +58 @@
+-            *reinterpret_cast<int4 *>(st_smem_A) = *reinterpret_cast<const int4 *>(ld_gmem_A);
++            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_A)), ld_gmem_A, 16);
+@@ -57,0 +61,2 @@
 +        CP_ASYNC_COMMIT_GROUP();
 +        CP_ASYNC_WAIT_GROUP(0);
 ```

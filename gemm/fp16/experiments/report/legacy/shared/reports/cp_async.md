@@ -4,9 +4,9 @@
 
 ## 建议的优化方向 · 把下一块搬运放进当前块的计算窗口
 
-**本版指标**　long_scoreboard 占 17.51%，其中 72,256 个样本落在首个 CTA 同步对应的旧源码行（`v08.cu:105`）。[commit 后立即 wait_group 0](../../../../src/legacy/shared/pipeline/cp_async.hpp#L34)，等待前没有可执行的 MMA。先检验能否用当前 tile 的计算遮住下一次搬运。
+**本版指标**　long_scoreboard 占 17.51%，其中 72,256 个样本落在首个 CTA 同步对应的旧源码行（`v08.cu:105`）。[commit 后立即 wait_group 0](../../../../src/legacy/shared/pipeline/cp_async.hpp#L41)，等待前没有可执行的 MMA。先检验能否用当前 tile 的计算遮住下一次搬运。
 
-**改哪里**　保留 .ca 和每组 K=32，将 [加载、同步、计算](../../../../src/legacy/shared/pipeline/cp_async.hpp#L65)改成两个槽交替。先发下一块，再计算当前块，切槽前才等。用 [double_buffer_ca](../../../../src/legacy/shared/experiments/double_buffer_ca.hpp#L70) 隔离级数，另用带提示的 .cg 分支复核。
+**改哪里**　保留 .ca 和每组 K=32，将 [加载、同步、计算](../../../../src/legacy/shared/pipeline/cp_async.hpp#L72)改成两个槽交替。先发下一块，再计算当前块，切槽前才等。用 [double_buffer_ca](../../../../src/legacy/shared/experiments/double_buffer_ca.hpp#L77) 隔离级数，另用带提示的 .cg 分支复核。
 
 **验证标准**　长依赖应降，HMMA 应至少保持 90.76%。同时查总指令和 short_scoreboard，新增控制开销可能抵消重叠。单独加深流水的收益不确定。
 
@@ -16,10 +16,10 @@
 
 | 直接父版 → 对照 | 为什么测、预期改变什么 | 实测与判断 |
 | --- | --- | --- |
-| cp_async → [split_commit](../../../../src/legacy/shared/experiments/split_commit.hpp#L33) | 长依赖 17.51%，一组覆盖两个面板。试按 K=16 分开提交和等待，检查等待是否缩短。 | 长依赖反升到 26.92%，总指令增至 318.64 M。保留整组提交。 |
-| cp_async → [cp_async_cg](../../../../src/legacy/shared/experiments/cp_async_cg.hpp#L31) | L1 命中仅 1.26%。绕过 L1，观察长依赖和 DRAM 读能否同降。 | 长依赖仍有 17.38%，DRAM 仍读 3.599 GB。L2 命中提高未换来加速。 |
-| cp_async_cg → [l2_prefetch](../../../../src/legacy/shared/experiments/l2_prefetch.hpp#L31) | 绕过 L1 后仍读 3.599 GB。加 128 B 提示，检验提前取数能否减少需求等待。 | L2 命中 62.19% → 70.50%，长依赖仍为 17.20%，未稳定加速。这个版本是主线双级的直接父版。 |
-| double_buffer_ca → [multistage_ca](../../../../src/legacy/shared/experiments/multistage_ca.hpp#L72) | 双级屏障 18.87%。固定 .ca，改成三级并保留一组在途，检查屏障和整核耗时。 | 屏障降至 16.59%，节时 2.07%，但 6.38913 ms 仍慢于单级。 |
+| cp_async → [split_commit](../../../../src/legacy/shared/experiments/split_commit.hpp#L40) | 长依赖 17.51%，一组覆盖两个面板。试按 K=16 分开提交和等待，检查等待是否缩短。 | 长依赖反升到 26.92%，总指令增至 318.64 M。保留整组提交。 |
+| cp_async → [cp_async_cg](../../../../src/legacy/shared/experiments/cp_async_cg.hpp#L38) | L1 命中仅 1.26%。绕过 L1，观察长依赖和 DRAM 读能否同降。 | 长依赖仍有 17.38%，DRAM 仍读 3.599 GB。L2 命中提高未换来加速。 |
+| cp_async_cg → [l2_prefetch](../../../../src/legacy/shared/experiments/l2_prefetch.hpp#L38) | 绕过 L1 后仍读 3.599 GB。加 128 B 提示，检验提前取数能否减少需求等待。 | L2 命中 62.19% → 70.50%，长依赖仍为 17.20%，未稳定加速。这个版本是主线双级的直接父版。 |
+| double_buffer_ca → [multistage_ca](../../../../src/legacy/shared/experiments/multistage_ca.hpp#L79) | 双级屏障 18.87%。固定 .ca，改成三级并保留一组在途，检查屏障和整核耗时。 | 屏障降至 16.59%，节时 2.07%，但 6.38913 ms 仍慢于单级。 |
 
 ## 本版改动与证据
 
@@ -29,7 +29,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-[A、B 拷贝](../../../../src/legacy/shared/pipeline/cp_async.hpp#L31)用 16 B 的 cp.async.ca 直接写到共享内存。两个 K=16 面板合成一组，commit 后 wait_group 0。[CTA 同步](../../../../src/legacy/shared/pipeline/cp_async.hpp#L66)让所有线程看到完整数据，并保护下一次复用。
+[A、B 拷贝](../../../../src/legacy/shared/pipeline/cp_async.hpp#L38)用 16 B 的 cp.async.ca 直接写到共享内存。两个 K=16 面板合成一组，commit 后 wait_group 0。[CTA 同步](../../../../src/legacy/shared/pipeline/cp_async.hpp#L73)让所有线程看到完整数据，并保护下一次复用。
 
 普通全局读和共享写各减少 16.777 M，新增等量 LDGSTS。寄存器 88 → 80，占用 24.61% → 36.21%。long_scoreboard 升至 17.51%，不能把本步收益归给隐藏延迟。
 

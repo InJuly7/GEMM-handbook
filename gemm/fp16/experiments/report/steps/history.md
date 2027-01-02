@@ -1,6 +1,6 @@
 # 历史消融与编译限制
 
-Humming 数据属于改写前的模板版. 现行单文件实现见[新计时与采样](../standalone/README.md).
+Humming 数据属于改写前的模板版. 提取公共驱动前的实现见[新计时与采样](../standalone/README.md).
 
 编号按[原始顺序](../intermediate/README.md). 以下节时只用于原始配对. [现行路线和补测](README.md)另列.
 

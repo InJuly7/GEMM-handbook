@@ -6,14 +6,16 @@
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a wgmma_panel.cu -lcublas -o bench && ./bench
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a wg_unroll.cu -lcublas -o bench && ./bench
-@@ -34 +34 @@
+@@ -39,2 +39,2 @@
+-// gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 -__global__ void __launch_bounds__(256) gemm_fp16_wgmma_panel(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
++// gemm_fp16_wg_unroll<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +__global__ void __launch_bounds__(256) gemm_fp16_wg_unroll(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
-@@ -88,0 +89 @@
+@@ -105,0 +106 @@
 +#pragma unroll 2
-@@ -182 +183 @@
--    gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
-+    gemm_fp16_wg_unroll<<<grid, 256, Smem>>>(a, b, c, M, N, K);
-@@ -264 +265 @@
--    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_wgmma_panel, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
-+    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_wg_unroll, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
+@@ -136 +137 @@
+-    if (Smem > 49152) configure_smem(gemm_fp16_wgmma_panel, Smem);
++    if (Smem > 49152) configure_smem(gemm_fp16_wg_unroll, Smem);
+@@ -139 +140 @@
+-        gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
++        gemm_fp16_wg_unroll<<<grid, 256, Smem>>>(a, b, c, M, N, K);

@@ -3,25 +3,25 @@
 @@ -2,3 +2,3 @@
 -// p15_next_a | p14_pingpong | software-prefetch | 下一轮开始前先取 A 首片段
 -// LeetCUDA 8cf84d6 · hgemm_mma_stage_swizzle.cu · SM90a · CUDA 12.8
--// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a p15_next_a.cu -lcublas -o bench && ./bench
+-// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a next_a.cu -lcublas -o bench && ./bench
 +// panel_b | mainline=16_next_a | baseline=p15_next_a | direction=smem-swizzle | change=B 改为 128 B swizzle 面板
 +// 思路来源: LeetCUDA 8cf84d6, FP16 sm_90a.
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a panel_b.cu -lcublas -o bench && ./bench
-@@ -33 +33,4 @@
+@@ -39 +39,4 @@
 -    constexpr int LDB = 136;
 +    // B is stored as 16x64 panels with a 128-byte swizzle.
 +    auto offset_b = [](int k, int n) {
 +        return (n / 64) * 1024 + k * 64 + ((n % 64) ^ ((k % 8) * 8));
 +    };
-@@ -41 +44 @@
--            half *bd = sb + (p * STAGES * 16 + stage * 16 + bk) * LDB + bn;
-+            half *bd = sb + (p * STAGES + stage) * 2048 + offset_b(bk, bn);
-@@ -62 +65 @@
+@@ -51 +54 @@
+-            half *st_smem_B = sb + (p * STAGES * 16 + stage * 16 + st_smem_B_r) * LDB + st_smem_B_c;
++            half *st_smem_B = sb + (p * STAGES + stage) * 2048 + offset_b(st_smem_B_r, st_smem_B_c);
+@@ -80 +83 @@
 -        const half *bp = sb + (p * STAGES + stage) * 16 * LDB;
 +        const half *bp = sb + (p * STAGES + stage) * 2048;
-@@ -66 +69 @@
--            uint32_t addr = __cvta_generic_to_shared(bp + (lane % 16) * LDB + wn + j * 8);
-+            uint32_t addr = __cvta_generic_to_shared(bp + offset_b(lane % 16, wn + j * 8));
-@@ -121 +124 @@
--constexpr int Smem = Stages * TileK * (BM + BN + 8) * sizeof(half);
-+constexpr int Smem = Stages * TileK * (BM + BN) * sizeof(half);
+@@ -85 +88 @@
+-            const uint32_t ld_smem_B = __cvta_generic_to_shared(bp + ld_smem_B_r * LDB + wn + ld_smem_B_c);
++            const uint32_t ld_smem_B = __cvta_generic_to_shared(bp + offset_b(ld_smem_B_r, wn + ld_smem_B_c));
+@@ -152 +155 @@
+-constexpr int BPad = 8;
++constexpr int BPad = 0;

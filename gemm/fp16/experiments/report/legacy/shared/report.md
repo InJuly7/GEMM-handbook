@@ -4,7 +4,7 @@
 
 ### Kernel 实验 · 三级流水中的寄存器双缓冲
 
-**先看 [单套寄存器](../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L151) 和 [双套寄存器](../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L182) 的区别。** 固定三级共享内存缓冲，交替使用两套矩阵片段后，整核耗时下降 6.69%，加速 1.072×。LeetCUDA 原版已包含这项优化。
+**先看 [单套寄存器](../../../src/legacy/shared/pipeline/single_register_buffer.hpp#L158) 和 [双套寄存器](../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L189) 的区别。** 固定三级共享内存缓冲，交替使用两套矩阵片段后，整核耗时下降 6.69%，加速 1.072×。LeetCUDA 原版已包含这项优化。
 
 H20-3e，行主序 NN，M/N/K = 4096/8192/8192，输入、累加、输出均为 FP16。对比 cuBLAS FP32 参考，整数完全一致，均匀随机输入相对 L2 均为 0.3318%。随机输入的 CUDA Event 中位数与范围分别为 **6.6569 ms（6.6514–6.6627）** 和 **6.2117 ms（6.2075–6.2297）**。[逐轮对照](../../../../../../codex-output/sm80-stages/edges/single_register_buffer-register_double_buffer.txt)
 
@@ -21,7 +21,7 @@ H20-3e，行主序 NN，M/N/K = 4096/8192/8192，输入、累加、输出均为 
 
 | 顺位 | 位置与假设 | 预期整核降幅 | 置信度 | 如何验证 |
 |---:|---|---|---|---|
-| 1 | [片段加载](../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L186) 与 [两段 MMA](../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L207) 之间，调整独立加载的发射顺序，尝试减少 [下一次同步](../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L242) 前的空隙 | 低。相邻实验改变 warp 遍历顺序的降幅仅 0.29%。当前每线程已用 96 个寄存器，继续预取可能增加压力 | 低 | 固定 tile、三级缓冲和写回，单独变更加载时机。核对 SASS、寄存器与 spill、可发射 warp 和屏障热点，以两轮独立计时超过噪声为准 |
+| 1 | [片段加载](../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L193) 与 [两段 MMA](../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L214) 之间，调整独立加载的发射顺序，尝试减少 [下一次同步](../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L249) 前的空隙 | 低。相邻实验改变 warp 遍历顺序的降幅仅 0.29%。当前每线程已用 96 个寄存器，继续预取可能增加压力 | 低 | 固定 tile、三级缓冲和写回，单独变更加载时机。核对 SASS、寄存器与 spill、可发射 warp 和屏障热点，以两轮独立计时超过噪声为准 |
 
 **暂缓继续调整 CTA 分条。** [分条前后](../../../../../../codex-output/sm80-stages/edges/warp_swizzle-block_swizzle.txt) DRAM 读取从 3.619 降至 1.295 GB，耗时却从 6.1938 增至 6.2072 ms。继续提高 L2 命中率的收益缺少计时支持。
 
@@ -55,7 +55,7 @@ H20-3e，行主序 NN，M/N/K = 4096/8192/8192，输入、累加、输出均为 
 | 活跃 warp 占上限，按 active 周期 | 24.61% | 36.21% | 更多 warp 可驻留 |
 | barrier 占全部 PC 样本 | 10.6% | 16.7% | 等待仍然可见，不能据此声称跨轮重叠 |
 
-[热点](../../../../../../codex-output/sm80-headers/historical/stall_hotspots_cp_async.txt)集中在 [MMA](../../../src/legacy/shared/pipeline/cp_async.hpp#L59) 和下一轮的加载调用附近。把提交粒度从 K=32 拆成两次 K=16 后，[split_commit](../../../src/legacy/shared/experiments/split_commit.hpp#L33) 退至 6.4390 ms。
+[热点](../../../../../../codex-output/sm80-headers/historical/stall_hotspots_cp_async.txt)集中在 [MMA](../../../src/legacy/shared/pipeline/cp_async.hpp#L66) 和下一轮的加载调用附近。把提交粒度从 K=32 拆成两次 K=16 后，[split_commit](../../../src/legacy/shared/experiments/split_commit.hpp#L40) 退至 6.4390 ms。
 
 ### Kernel 实验 · warp_swizzle → block_swizzle · Block swizzle
 
@@ -72,13 +72,13 @@ H20-3e，行主序 NN，M/N/K = 4096/8192/8192，输入、累加、输出均为 
 
 - **访存与 K 分块**。simt_half2 → simt_coalesced 全局读 sectors/request 从 6.00 降至 5.67，写回有效字节从 8 提至 16 B/sector，提速仅约 0.11%。simt_coalesced → smem_tiling 普通全局加载由 16.11 亿降至 1.34 亿条，vectorized_copy 向量化后再降至 1,678 万条。vectorized_copy → mma 从 HFMA2 切到 HMMA，耗时降约 54.5%。
 - **共享内存布局**。ldmatrix → smem_padding → smem_swizzle 的共享加载 bank 冲突计数从 6.04 亿降到 1.34 亿，再到 26,914。B padding 和 A XOR 分开测得 1.2431× 和 1.0278×。这里采用 `l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum`，与理论 excessive wavefronts 分开解释。
-- **寄存器双缓冲**。single_register_buffer → register_double_buffer 从 6.6595 降到 6.2127 ms。barrier 样本占比从 15.4% 降至 2.0%，寄存器从 76 增至 93 个，活跃 warp 占上限从 36.37% 降至 24.51%。[原版写回](../../../src/legacy/shared/experiments/register_reuse.hpp#L376)的 RA 复用已被编译器消化，collective_store 与 register_reuse 机器码相同。
+- **寄存器双缓冲**。single_register_buffer → register_double_buffer 从 6.6595 降到 6.2127 ms。barrier 样本占比从 15.4% 降至 2.0%，寄存器从 76 增至 93 个，活跃 warp 占上限从 36.37% 降至 24.51%。[原版写回](../../../src/legacy/shared/experiments/register_reuse.hpp#L383)的 RA 复用已被编译器消化，collective_store 与 register_reuse 机器码相同。
 
 **可优化方向** · 仅列待验证假设
 
 | 顺位 | 方向与位置 | 预计整核收益及依据 | 置信度 | 如何验证 |
 |---:|---|---|---|---|
-| 1 | [register_reuse 两段 MMA](../../../src/legacy/shared/experiments/register_reuse.hpp#L203) 与 [wait 后的屏障](../../../src/legacy/shared/experiments/register_reuse.hpp#L238) | 低。两段 MMA 是主要采样点，屏障约占 7.3% 样本。register_double_buffer → warp_swizzle 调整遍历仅约 0.3%，更早预取还可能增加寄存器压力 | 低 | 固定 tile、stage 和写回，单独改变片段加载时机，复核屏障 PC、eligible warps、寄存器和两轮独立计时 |
+| 1 | [register_reuse 两段 MMA](../../../src/legacy/shared/experiments/register_reuse.hpp#L210) 与 [wait 后的屏障](../../../src/legacy/shared/experiments/register_reuse.hpp#L245) | 低。两段 MMA 是主要采样点，屏障约占 7.3% 样本。register_double_buffer → warp_swizzle 调整遍历仅约 0.3%，更早预取还可能增加寄存器压力 | 低 | 固定 tile、stage 和写回，单独改变片段加载时机，复核屏障 PC、eligible warps、寄存器和两轮独立计时 |
 
 register_reuse 的 [NCU 规则](../../../../../../codex-output/sm80-headers/historical/rules_register_reuse.txt)提示跨行写回仅用 16 B/sector，但同一写回策略在两条分支的得失很小。缺少独占耗时证据，无法据规则百分比给出整核降幅。
 

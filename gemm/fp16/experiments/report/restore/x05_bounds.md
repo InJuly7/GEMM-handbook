@@ -51,9 +51,10 @@ H20-3e, FP16 4096x8192x8192. 均匀随机 4074.1 us, 134.94 TFLOP/s, 最大相�
 
 目标函数静态 SASS 为 HGMMA ×32、SHFL ×64、UTMACMDFLUSH ×1、UTMALDG ×11、UTMAPF ×2、UTMASTG ×1.
 
-- 发布源码 SHA-256 `1c9fdf7addac244d558469c23c6aa2f9b55159d0f7939e02d9a5ee9f08e02e45`
+- 提取前源码 SHA-256 `1c9fdf7addac244d558469c23c6aa2f9b55159d0f7939e02d9a5ee9f08e02e45`
+- 当前 .cu SHA-256 `a08cfc4f926d331bfb50eb440fcd719e1c2e89f667c070e151edcacd5eb71c48`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
 - 采样源码 SHA-256 `1e40544a8ab20241d667b282a88a16aa16726a68c1ab1931905f7c69febb59d1`
-- 两版目标指令编码 SHA-256 均为 `4f0402c36b32c6570b25a83784f7183847658f806be96aae06d6afe1bb3f9b32`
+- 提取前后目标指令编码 SHA-256 均为 `4f0402c36b32c6570b25a83784f7183847658f806be96aae06d6afe1bb3f9b32`
 - 改写前模板版目标指令编码 SHA-256 `b840a4888ef6456b0cd11a7e503f572c4d9027da92dd24c5bf8f65e7de21dc75`
 
 <details>

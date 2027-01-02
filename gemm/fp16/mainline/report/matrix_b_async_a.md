@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../matrix_b_async_a.cu#L23)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程对 A 和 B 各搬两个 16 B 向量. A 异步, B 同步. 提交并等待后做 CTA 同步, 用 ldmatrix 取 A 和转置 B.
+**[执行分工](../matrix_b_async_a.cu#L30)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程对 A 和 B 各搬两个 16 B 向量. A 异步, B 同步. 提交并等待后做 CTA 同步, 用 ldmatrix 取 A 和转置 B.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,19 +41,28 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../matrix_b_async_a.cu#L66)相对基线 [async_a](../async_a.cu) 的差分节选.
+[本版关键代码](../matrix_b_async_a.cu#L89)相对基线 [async_a](../async_a.cu) 的差分节选.
 
 ```diff
-@@ -14,0 +15 @@
+@@ -15,0 +16 @@
 +#define LDMATRIX_X2_T(R0, R1, addr) asm volatile("ldmatrix.sync.aligned.x2.trans.m8n8.shared.b16 {%0, %1}, [%2];\n" : "=r"(R0), "=r"(R1) : "r"(addr))
-@@ -65,5 +65,2 @@
+@@ -33 +33,0 @@
+-    const int lane_group = lane / 4;
+@@ -86,7 +86,4 @@
 -#pragma unroll
--                for (int h = 0; h < 2; ++h) {
--                    int r = (lane % 4) * 2 + h * 8, c = wn + 8 * j + lane / 4;
--                    rb[j][h] = __half_as_ushort(bp[r * LDB + c]) | (uint32_t(__half_as_ushort(bp[(r + 1) * LDB + c])) << 16);
+-                for (int st_reg_B_r = 0; st_reg_B_r < 2; ++st_reg_B_r) {
+-                    const int ld_smem_B_r = (lane % 4) * 2 + st_reg_B_r * 8;
+-                    const int ld_smem_B_c = wn + 8 * st_reg_B_c + lane_group;
+-                    rb[st_reg_B_c][st_reg_B_r] = __half_as_ushort(bp[ld_smem_B_r * LDB + ld_smem_B_c])
+-                                               | (uint32_t(__half_as_ushort(bp[(ld_smem_B_r + 1) * LDB + ld_smem_B_c])) << 16);
 -                }
-+                uint32_t addr = __cvta_generic_to_shared(bp + (lane % 16) * LDB + wn + j * 8);
-+                LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
++                const int ld_smem_B_r = lane % 16;
++                const int ld_smem_B_c = st_reg_B_c * 8;  // warp 内列偏移
++                const uint32_t ld_smem_B = __cvta_generic_to_shared(bp + ld_smem_B_r * LDB + wn + ld_smem_B_c);
++                LDMATRIX_X2_T(rb[st_reg_B_c][0], rb[st_reg_B_c][1], ld_smem_B);
+@@ -121 +118 @@
+-            const int m = wm + lane_group;
++            const int m = wm + lane / 4;
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |

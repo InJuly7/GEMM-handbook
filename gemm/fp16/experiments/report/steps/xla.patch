@@ -5,10 +5,10 @@
 +// xor_a_matrix_b_async_a | p08_pad_b | smem-swizzle+matrix-fragment-load+async-copy | A 共享读写采用 XOR, B 转置矩阵加载, A 异步搬运
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a matrix_b_async_a.cu -lcublas -o bench && ./bench
-+// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a xor_a_matrix_b_async_a.cu -lcublas -o bench && ./bench
-@@ -37 +37 @@
--        const int physical = ak;
-+        const int physical = ak ^ ((ar & 4) << 1);
-@@ -60 +60 @@
--                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + c);
-+                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + (c ^ ((r & 4) << 1)));
++// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a xla.cu -lcublas -o bench && ./bench
+@@ -47 +47 @@
+-            const int st_smem_A_c = tid % (16 / elems) * elems;
++            const int st_smem_A_c = tid % (16 / elems) * elems ^ ((st_smem_A_r & 4) << 1);
+@@ -75 +75 @@
+-                const int ld_smem_A_c = (lane / 16) * 8;
++                const int ld_smem_A_c = (lane / 16) * 8 ^ ((ld_smem_A_r & 4) << 1);

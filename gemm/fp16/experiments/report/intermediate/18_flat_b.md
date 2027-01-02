@@ -48,12 +48,12 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 [本版关键代码](../../src/intermediate/18_flat_b.cu#L102)相对基线 [mma_prepacked](../../src/intermediate/mma_prepacked.cu) 的差分节选.
 
 ```diff
-@@ -102 +102 @@
--                    const unsigned src = col * 1024 + k;
-+                    const unsigned src = k * 8192 + col;
-@@ -241 +241 @@
--    dst[n * K + k] = src[i];
-+    dst[((k / 8) * N + n) * 8 + k % 8] = src[i];
+@@ 计时外预排 B @@
+- packed.hpp#L21  dst[n * K + k] = src[i];
++ packed.hpp#L19  dst[((k / 8) * N + n) * 8 + k % 8] = src[i];
+@@ 计时内取 B @@
+- mma_prepacked.cu#L102  const unsigned src = col * 1024 + k;
++ 18_flat_b.cu#L102  const unsigned src = k * 8192 + col;
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -74,7 +74,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 改成三级后可以在消费当前块的过程中发出后续加载. 若现有流水已隐藏全局延迟, 更深的缓冲未必值得.
 
-**策略** 对照[本版代码](../../src/intermediate/18_flat_b.cu#L18), 将级数从 2 改为 3, 保持消费端展开系数为 1. 核对多占一个 K32 槽对驻留率与屏障的影响.
+**策略** 对照[本版代码](../../src/intermediate/18_flat_b.cu#L13), 将级数从 2 改为 3, 保持消费端展开系数为 1. 核对多占一个 K32 槽对驻留率与屏障的影响.
 
 基线 `18_flat_b` / A `19_three_stages`
 

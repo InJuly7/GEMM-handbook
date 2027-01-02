@@ -1,5 +1,6 @@
 """Historical negative control, never used to generate the current route."""
 import argparse
+import driver
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -17,14 +18,33 @@ SEEDS = (("0x12345678u", "0x51ab03f7u"), ("0x9abcdef0u", "0xc26ed941u"))
 BATCHES = ("primary", "confirm")
 
 
-def source(n, batch):
-    text = HISTORY[n].read_text()
-    for old, new in SEEDS:
-        if text.count(old) != 1:
-            raise ValueError(f"unexpected input generator: {n}")
-        if batch == "confirm":
-            text = text.replace(old, new)
-    return text.encode()
+def original(n, batch):
+    return driver.verified(HISTORY[n])["before" if batch == "primary" else "confirm"]
+
+
+def check_build(path, n, batch):
+    src = HISTORY[n]
+    hashes = (path / "source.sha").read_text().splitlines()
+    if len(hashes) == 1:  # Archived single-file capture.
+        value = original(n, batch)
+        if (hashes != [f"{value}  {src.name}"] or driver.digest(path / src.name) != value):
+            raise ValueError(f"unexpected archived source for {n} in {batch}")
+        return value
+    files = [src, *(BASE / key for key in driver.dependencies(src))]
+    expected = []
+    for file in files:
+        data = file.read_bytes()
+        if file.name == "benchmark.hpp" and batch == "confirm":
+            for old, new in SEEDS:
+                if data.count(old.encode()) != 1:
+                    raise ValueError(f"unexpected input generator: {file}")
+                data = data.replace(old.encode(), new.encode())
+        if (path / file).read_bytes() != data:
+            raise ValueError(f"unexpected source for {file} in {batch}")
+        expected.append(f"{sha256(data).hexdigest()}  {file}")
+    if hashes != expected:
+        raise ValueError(f"incomplete build hashes for {n} in {batch}")
+    return driver.digest(path / "source.sha")
 
 
 def collect(directory):
@@ -43,10 +63,7 @@ def collect(directory):
         for n in FAILED_PREPACK:
             src = HISTORY[n]
             path = folder / src.stem
-            body = (path / src.name).read_bytes()
-            digest = sha256(body).hexdigest()
-            if body != source(n, batch) or digest != (path / "source.sha").read_text().split()[0]:
-                raise ValueError(f"unexpected source for {n} in {batch}")
+            digest = check_build(path, n, batch)
             row = data["entries"][n]
             words = sass(path / "sass.gz")[1]
             code = sha256("".join(words).encode()).hexdigest()
@@ -64,7 +81,7 @@ def read_pair(path=PATH):
     data = json.loads(raw)
     for n, row in data["entries"].items():
         for batch in BATCHES:
-            if sha256(source(n, batch)).hexdigest() != row["compiled"][batch]:
+            if original(n, batch) != row["compiled"][batch]:
                 raise ValueError(f"changed paired source: {n}")
     if data["entries"][FAILED_PREPACK[1]]["sass"] != ROWS[FAILED_PREPACK[1]]["sass"]:
         raise ValueError("standalone NCU target differs from transition")

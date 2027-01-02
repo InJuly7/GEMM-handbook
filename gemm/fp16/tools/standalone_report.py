@@ -1,5 +1,6 @@
 """Publish only standalone FP16 captures. Original template captures remain historical."""
 from decimal import Decimal
+import driver
 from hashlib import sha256
 import json
 from os.path import relpath
@@ -36,7 +37,8 @@ def capture(n):
     c.name = n
     c.src = path_for("experiments" if n in PLAN["experiments"] else "humming", n)
     verify_source(c.src)
-    if sha256(c.src.read_bytes()).hexdigest() != row["source"] or row["sass"] == row["old_sass"]:
+    driver.require_archive(c.src, row["source"])
+    if driver.verified(c.src)["sass"] != row["sass"] or row["sass"] == row["old_sass"]:
         raise ValueError(f"standalone source or SASS mismatch: {n}")
     c.runs = row["runs"][row["batch"]]
     raw = row["counters"]
@@ -108,9 +110,10 @@ def proof(c):
             f"KDA 118/123 有效, 原始 {row['audit']['raw_count']} 项. "
             f"`{c.peak_key}` = {c.ops:g} FLOP/SM/周期.", "",
             f"目标函数静态 SASS 为 {row['static']}.", "",
-            f"- 发布源码 SHA-256 `{row['source']}`",
+            f"- 提取前源码 SHA-256 `{row['source']}`",
+            f"- 当前 .cu SHA-256 `{driver.digest(c.src)}`, 公共头见[迁移清单](../../../tools/driver_manifest.json)",
             f"- 采样源码 SHA-256 `{row['compiled'][row['batch']]}`",
-            f"- 两版目标指令编码 SHA-256 均为 `{row['sass']}`",
+            f"- 提取前后目标指令编码 SHA-256 均为 `{row['sass']}`",
             f"- 改写前模板版目标指令编码 SHA-256 `{row['old_sass']}`", ""]
 
 
@@ -313,7 +316,7 @@ def render(n):
         lines[4:4] = [
             "## 失败实验实测", "",
             "[计时原始批均值](transition.json) / [复测脚本](../../../tools/transition.sh) / [校验与复算](../../../tools/transition.py)", "",
-            "两版均为交付源码, H20-3e 同一张卡, CUDA 12.8.93. primary 用原种子 0x12345678 和 0x9abcdef0, "
+            "两版均为公共驱动提取前的源码, H20-3e 同一张卡, CUDA 12.8.93. primary 用原种子 0x12345678 和 0x9abcdef0, "
             "confirm 仅替换为 0x51ab03f7 和 0xc26ed941 后重编. 两轮均核对整数逐项相等、随机相对 L2 不超过 0.02. "
             "不含输入生成、B 预排、参考和校验. 每序预热 5 次, 7 批各 3 次. 每版另跑两序 A/A, "
             "取两版各自 A/A 中位数之比偏离 1 的最大值为 N.", "",

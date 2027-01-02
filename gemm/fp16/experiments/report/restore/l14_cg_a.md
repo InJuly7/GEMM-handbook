@@ -2,7 +2,7 @@
 
 **A 跳过 L1**
 
-[路线表](README.md) · [本版代码](../../src/restore/l14_cg_a.cu#L45) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L241) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l14_cg_a.cu#L52) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L241) · [测试口径](../../../README.md)
 
 **稳定加速**　随机输入 6.3387 ms，86.73 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　LDGSTS 绕 L1 M 为 8.389，LDGSTS 经 L1 M 为 8.389。同批参照 [l_ref](l_ref.md) 分别为 16.777 和 0。
 
-**改哪里**　[只改这一项](../../src/restore/l15_cg_b.cu#L12)。再让 B 绕过 L1，检查 L1 访问是否归零。
+**改哪里**　[只改这一项](../../src/restore/l15_cg_b.cu#L13)。再让 B 绕过 L1，检查 L1 访问是否归零。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -59,7 +59,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `l14_cg_a.cu:73` 占 253431/420163 个 PC 样本，其中 `math_pipe_throttle` 有 221951 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `l14_cg_a.cu:73` 占 253431/420163 个 PC 样本，其中 `math_pipe_throttle` 有 221951 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HMMA ×224、LDGDEPBAR ×7、LDGSTS ×28、LDSM ×112、STG ×32。下表来自动态计数器。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l14_cg_a.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l14_cg_a.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `4c5435bf7aee3e1f3befe1203ea675de381e0e83016198020d61f0610fe2bc47`。
+源码 SHA-256 为 `021e817b0a3a8fd555e978ef5654b8b4ab0ed0ec167119dd0d33cae6b6b66e4f`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `b5aa08e75fa9058900f9ed945516044ce342aede5775b249d75ded11246b6ecd`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `b5aa08e75fa9058900f9ed945516044ce342aede5775b249d75ded11246b6ecd`。

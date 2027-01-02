@@ -12,6 +12,7 @@ from statistics import median
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import experiment_metadata
+import driver
 
 root = Path(__file__).resolve().parents[3] / "experiments/src/legacy/shared"
 dest = Path(sys.argv[1] if len(sys.argv) > 1 else "codex-output/sm80-stages").resolve()
@@ -25,11 +26,11 @@ files = sorted(root.glob('*/*.hpp'))
 headers = {p.stem: p for p in files}
 assert files and len(headers) == len(files), "Kernel filenames must be unique across groups"
 common = ['instructions.hpp', 'launch.hpp', 'main.cu', 'cublas.cu']
-shared_sha = {f: hashlib.sha256((root / f).read_bytes()).hexdigest() for f in common}
 launch = (root/'launch.hpp').read_text()
 targets = re.findall(r'^#(?:if|elif) defined\(HGEMM_(\w+)\)\n#include "([^"]+)"', launch, re.M)
 assert sorted(targets) == sorted((n, str(p.relative_to(root))) for n, p in headers.items())
 assert (root / 'main.cu').read_text().count('int main(') == 1
+assert 'int main(' not in (driver.ROOT / 'benchmark.hpp').read_text()
 assert 'cublasGemmEx(' in (root / 'cublas.cu').read_text()
 results = {}
 sass = {}
@@ -57,15 +58,15 @@ def read_run(tag):
 
 for v, header in headers.items():
     src = header.read_bytes()
-    sha = hashlib.sha256(src).hexdigest()
     measured = (logs / (v+'.sha256')).read_text().splitlines()
     item = experiment_metadata.header(header)
-    if measured[0].split()[0] != sha:
-        src = experiment_metadata.previous_source(header)
-        sha = hashlib.sha256(src).hexdigest()
-    if measured[0].split()[0] != sha:
-        # The archived headers predate the explicit provenance label.
-        sha = hashlib.sha256(src.replace('// 思路来源: '.encode(), b'// ', 1)).hexdigest()
+    sha = measured[0].split()[0]
+    assert driver.matches_legacy(header, sha), v
+    current = sha == driver.digest(header)
+    keys = common + (['../../../../benchmark.hpp'] if current else [])
+    shared_sha = {f: line.split()[0] for f, line in zip(keys, measured[1:], strict=True)}
+    assert (shared_sha['main.cu'] == driver.digest(root / 'main.cu')) == current, v
+    assert all(driver.matches_legacy((root / f).resolve(), h) for f, h in shared_sha.items()), v
     assert measured == [f'{sha}  {header.relative_to(root)}'] + [f'{h}  {f}' for f,h in shared_sha.items()], v
     assert src.count(b'__global__') == 1 and not re.search(rb'__device__|cublas|int main\(|#define|#undef|namespace ', src), v
     parent, strategy = item.baseline, item.direction

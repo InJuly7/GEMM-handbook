@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from leet_lineage import features
+from leet_lineage import features, without_comments
 from lineage import BATCHES, HISTORY, MAINLINE, NEW, PLAN, ROUTE
 
 HANDBOOK = Path("third-party/kernel-opt-handbook")
@@ -34,15 +34,20 @@ def verify_route(catalog=False):
             # SS consumes both fragments directly. The old explicit warp loads
             # and A lookahead cannot be toggled independently on this path.
             current = set(seen["p15_next_a"])
-            required = ("CP_ASYNC_CA(", "constexpr int STAGES = 2;", "warp / 4",
+            text = without_comments(text)
+            required = ("CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_A)), ld_gmem_A, 16);",
+                        "CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(st_smem_B)), ld_gmem_B, 16);", "constexpr int STAGES = 2;", "warp / 4",
                         "WGMMA_M64N128K16_F16F16F16(acc,", "k * 64 + ((n % 64) ^",
-                        "physical = ak ^ ((ar & 4) << 1)", "WGMMA_WAIT_GROUP(0);")
+                        "st_smem_A_c = ld_gmem_A_c ^ ((st_smem_A_r & 4) << 1);",
+                        "desc_A = (3ull << 62) | (16ull << 32) | (ld_smem_A >> 4);",
+                        "desc_B = (1ull << 62) | (64ull << 32) | (128ull << 16) | (ld_smem_B >> 4);",
+                        "WGMMA_WAIT_GROUP(0);")
             if any(k not in text for k in required) or "pack_b(" in text:
                 raise ValueError(f"{n}: expected native SS path")
             current.update(("panel-b", "wgmma-ss"))
-            if "tile += gridDim.x" in text and "dim3 grid(312);" in text:
+            if "tile += gridDim.x" in text and "dim3 grid(312);" in text.split("int main(")[-1]:
                 current.add("persistent")
-            if "constexpr int Grid = 312, Full = Grid * 6;" in text and "ARRIVE_LAST(old, counts" in text:
+            if "constexpr int Grid = 312, Full = Grid * 6;" in text and "ARRIVE_LAST(old, counts" in text and "TailWorkspace<Tail, Slots>" in text:
                 current.update(("persistent", "work"))
             if "__launch_bounds__(256, 4)" in text:
                 current.add("limit")

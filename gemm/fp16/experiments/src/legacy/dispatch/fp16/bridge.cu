@@ -13,7 +13,11 @@ extern "C" int finish() { return cublasDestroy(handle); }
 
 extern "C" void inputs(half *a, half *b, int exact) { init_inputs(a, b, exact); }
 extern "C" void reference(half *a, half *b, float *ref) { reference_gemm(a, b, ref, M, N, K); }
-extern "C" void project(half *a, half *b, half *c) { launch(a, b, c); }
+extern "C" void project(half *a, half *b, half *c) {
+    dim3 grid(Stripe / BN, M / BM, N / Stripe);
+    gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
+    CHECK(cudaGetLastError());
+}
 
 extern "C" int blas(half *a, half *b, half *c) {
     const half alpha = __float2half(1.f), beta = __float2half(0.f);

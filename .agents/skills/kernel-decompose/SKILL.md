@@ -5,6 +5,8 @@ description: 从指定 shape, dtype 命中的 GPU kernel 拆出单点 CUDA 实�
 
 # 工业级 Kernel 拆分
 
+编写或修改 CUDA Kernel 时, 按[共享代码规范](../kernel-tune/references/cuda-style.md)核对作用域、矩阵行列命名和每线程搬运量.
+
 1. 固定 commit, 设备, shape, dtype, 分发和编译产物. 沿实际路径列全策略和源码位置, 对照 `third-party/kernel-opt-handbook/{STRATEGIES.md,curriculum.json}` 与对应实验.
 2. 原版还原时, 每个能独立验证的优化点一个可单独运行的 `.cu`, 相对本步基线只改一个变量. 只有拆开会破坏正确性的协议可以合并, 并写出拆开的错误.
 3. 按[验收规则](references/acceptance.md)还原原版. 用 [check_step.py](scripts/check_step.py) 核对策略, 源码和逐轮稳定性, 记录可迁移技术和必要依赖.

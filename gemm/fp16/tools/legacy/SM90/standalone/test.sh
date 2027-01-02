@@ -10,7 +10,7 @@ names=(mma wgmma stream_k group_m split_wait permute_b warpgroup_store)
 flags=(-O3 -std=c++17 -arch=sm_90a -lineinfo -Xptxas=-v)
 { nvcc --version; nvidia-smi; } > "$d/env.txt"
 legacy=gemm/fp16/experiments/src/legacy
-sha256sum "$legacy"/standalone/*.cu gemm/fp16/tools/legacy/SM90/standalone/test.sh "$legacy"/shared/{main.cu,cublas.cu,launch.hpp,instructions.hpp,experiments/register_reuse.hpp} > "$d/hashes.txt"
+sha256sum gemm/fp16/benchmark.hpp "$legacy"/cooperative.hpp "$legacy"/standalone/*.cu gemm/fp16/tools/legacy/SM90/standalone/test.sh "$legacy"/shared/{main.cu,cublas.cu,launch.hpp,instructions.hpp,experiments/register_reuse.hpp} > "$d/hashes.txt"
 build() {
     local n=$1
     shift

@@ -9,6 +9,9 @@ import sys
 from pathlib import Path
 from statistics import median
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import driver
+
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else "codex-output/h20-shape")
 BASE = "square_stream"
 NAMES = [BASE, "split_wait", "tma_a", "long_k", "raster8", "thin_stream"]
@@ -25,7 +28,11 @@ def read(path):
 def check_run(folder):
     tools = Path(__file__).resolve().parents[1]
     cross = folder == ROOT / "cross"
-    for row in ((ROOT if cross else folder) / "hashes.txt").read_text().splitlines():
+    manifest = ((ROOT if cross else folder) / "hashes.txt").read_text().splitlines()
+    shared = driver.ROOT / "experiments/src/legacy/shared"
+    if f"{driver.digest(shared / 'main.cu')}  shared/main.cu" in manifest:
+        assert f"{driver.digest(driver.ROOT / 'benchmark.hpp')}  shared/benchmark.hpp" in manifest
+    for row in manifest:
         sha, source = row.split()
         path = Path(source)
         # The original H20 run recorded scripts under SM90/ before the move.
@@ -37,9 +44,16 @@ def check_run(folder):
         elif path.parts[0] in {"SM80", "SM90", "shared", "dispatch"}:
             group = {"SM80": "shared", "SM90": "dispatch"}.get(path.parts[0], path.parts[0])
             path = tools.parents[1] / "experiments/src/legacy" / group / path.name
+        if path.name in {"main.cu", "benchmark.hpp"}:
+            if path.name == "benchmark.hpp":
+                path = driver.ROOT / path.name
+            assert driver.matches_legacy(path, sha), source
+            continue
         data = path.read_bytes()
         if source == "SM90/bridge.cu":
-            data = data.replace(b'#include "../shared/main.cu"', b'#include "../SM80/main.cu"')
+            assert driver.digest(path) == driver.INDEX["bridge"]["current"]
+            assert sha == driver.INDEX["bridge"]["original"]
+            continue
         assert hashlib.sha256(data).hexdigest() == sha, source
     with (folder / "gpu.csv").open() as f:
         rows = list(csv.reader(f))[1:]

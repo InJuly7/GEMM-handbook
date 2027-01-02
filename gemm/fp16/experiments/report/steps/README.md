@@ -32,7 +32,7 @@
 
 H20-3e GPU 7, CUDA 12.8, sm_90a. 与 cuBLAS FP32 累加比较, uniform 相对 L2 不超过 0.02, integer 逐项相等. screen 和 followup 用原始输入, confirm 替换为 0x42abf571 和 0xb6de9307 后重编译并核对目标 SASS. 每序独立进程, CUDA Event 预热 5 次, 7 批各 3 次. N 为两版各自 A/A 逆序中位数相对正序的偏差绝对值的最大值. 主测两序各自节时超过 N 且均值 G 至少 max(1%, 2N). 保护组任一序回退超过自身 N 需复测. 两轮分别判定.
 
-原始日志与 NCU 在本机 `codex-output/fp16-semantic-QkIBLEPH/lab/`, 各批见 `<批次>/timed/`, 计数见 `ncu-kda/` 和 `ablation-kda/`. NCU 与正常计时分离. 原有报告的详细指标沿用原采集. 补采用于新版本和新对照, PC 等待以全部样本为分母. 补丁 x 为仅 XOR, b 为仅异步 B, xa 和 ab 从 async_a 出发, xla 和 lab 从 matrix_b_async_a 出发, xab 为额外反向消融. 在仓库根目录按补丁首行选源码, 用 `patch -p0 -o <输出文件> < <补丁>` 重建到独立目录.
+原始日志与 NCU 在本机 `codex-output/fp16-semantic-QkIBLEPH/lab/`, 各批见 `<批次>/timed/`, 计数见 `ncu-kda/` 和 `ablation-kda/`. NCU 与正常计时分离. 原有报告的详细指标沿用原采集. 补采用于新版本和新对照, PC 等待以全部样本为分母. 补丁 x 为仅 XOR, b 为仅异步 B, xa 和 ab 从 async_a 出发, xla 和 lab 从 matrix_b_async_a 出发, xab 为额外反向消融. 在仓库根目录用 `python3 gemm/fp16/tools/materialize.py x $OUT` 重建源码和公共头, 将 x 替换为其它补丁名.
 
 ### pad_b -> async_a
 

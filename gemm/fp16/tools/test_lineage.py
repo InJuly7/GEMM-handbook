@@ -2,6 +2,7 @@
 from unittest import TestCase
 from unittest.mock import patch
 
+from leet_lineage import features, without_comments
 from experiment_metadata import header, legacy_sources, parse, record, source_root, validate
 from lineage import BASE, BATCHES, HISTORICAL_KEPT, HISTORY, MAINLINE, PLAN, CAPTURE, ORIGINAL_BASE, ROUTE, TRACKS, inventory, path_for, verify_historical_threshold
 
@@ -134,3 +135,46 @@ class MainlineTest(TestCase):
         with patch.dict(ROUTE["p12_async_a"], points=["async-b"]):
             with self.assertRaisesRegex(ValueError, "invalid optimization points"):
                 verify_route()
+
+
+class MainlineCoordinates(TestCase):
+    def test_operand_and_output_indices(self):
+        for name, src in MAINLINE.items():
+            body = without_comments(src.read_text()).split("__global__", 1)[1].split("int main(", 1)[0]
+            with self.subTest(kernel=name):
+                for access in ("ld_gmem_A", "ld_gmem_B", "st_gmem_C"):
+                    for axis in ("r", "c"):
+                        self.assertIn(f"{access}_{axis} =", body)
+                self.assertIn("ld_reg_C_c", body)
+                if "extern __shared__" in body:
+                    self.assertIn("constexpr int elems = 128 * 16 / 256;", body)
+                    for matrix in ("AB" if "*sb = smem" in body else "A"):
+                        for op in ("ld", "st"):
+                            for axis in ("r", "c"):
+                                self.assertIn(f"{op}_smem_{matrix}_{axis} =", body)
+                if "if (split)" in body:
+                    self.assertNotIn("last =", body.split("for (int round", 1)[0])
+                    for op in ("ld", "st"):
+                        for axis in ("r", "c"):
+                            self.assertIn(f"{op}_gmem_P_{axis} =", body)
+                self.assertNotIn("acc[st_reg_C_r][ld_reg_B_c]", body)
+
+    def test_xor_must_match_at_both_ends(self):
+        for name in ("p12_async_a", "p15_next_a"):
+            src = MAINLINE[name].read_text()
+            self.assertIn("xor-a", features(src))
+            for op in ("ld", "st"):
+                xor = f" ^ (({op}_smem_A_r & 4) << 1)"
+                line, = (line for line in src.splitlines() if xor in line)
+                broken = src.replace(line, line.replace(xor, "") + " // " + line)
+                with self.subTest(kernel=name, op=op), self.assertRaisesRegex(ValueError, "XOR"):
+                    features(broken)
+
+    def test_simt_columns_must_match(self):
+        for name in ("p00_thread4", "p05_vector_b"):
+            src = MAINLINE[name].read_text()
+            for index in ("st_reg_B_c", "ld_reg_C_c"):
+                line, = (line for line in src.splitlines() if f"pair * {index};" in line)
+                broken = src.replace(line, line.replace("pair *", "4 *") + " // " + line)
+                with self.subTest(kernel=name, column=index), self.assertRaisesRegex(ValueError, "columns"):
+                    features(broken)

@@ -6,6 +6,13 @@
 
 #include "../instructions.hpp"
 
+// 默认 M=4096, N=8192, K=8192. 输入 A[M,K], B[K,N], 输出 C[M,N], 均为行主序 FP16.
+// grid(64,32,1), block(256,1,1) = 8 warps, 每 CTA 处理 128x128x32.
+// warp = threadIdx.x / 32, lane = threadIdx.x % 32. 2x4 个 warp 沿 MxN 各算 64x32.
+// 每 warp 用 m16n8k16 MMA, 每线程累加 64 个 FP16 值.
+// 由 launch.hpp 选定 gemm 别名, 以下为默认实例.
+// dim3 grid(Stripe / BN, M / BM, N / Stripe);
+// gemm<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 __global__ void __launch_bounds__(256)
     hgemm_split_commit(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
     const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32;

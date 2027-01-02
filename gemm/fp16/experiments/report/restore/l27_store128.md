@@ -2,7 +2,7 @@
 
 **组长每次写回 128 位**
 
-[路线表](README.md) · [本版代码](../../src/restore/l27_store128.cu#L137) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L590) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l27_store128.cu#L144) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L590) · [测试口径](../../../README.md)
 
 **稳定加速**　随机输入 6.1231 ms，89.78 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　寄存器/线程 为 112，动态 warp 指令 M 为 453.853。同批参照 [l_ref](l_ref.md) 分别为 96 和 462.356。
 
-**改哪里**　[只改这一项](../../src/restore/l28_reuse.cu#L119)。写回借用已完成计算的 RA，检查编译器是否已复用寄存器。
+**改哪里**　[只改这一项](../../src/restore/l28_reuse.cu#L126)。写回借用已完成计算的 RA，检查编译器是否已复用寄存器。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -59,7 +59,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `l27_store128.cu:81` 占 268542/407670 个 PC 样本，其中 `math_pipe_throttle` 有 249031 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `l27_store128.cu:81` 占 268542/407670 个 PC 样本，其中 `math_pipe_throttle` 有 249031 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HMMA ×96、LDGDEPBAR ×3、LDGSTS ×12、LDSM ×48、SHFL ×96、STG ×32。下表来自动态计数器。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l27_store128.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l27_store128.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `591a7d93291d12ee601ac5db61815fcc7bc14ef199af4161893a0b0cc6850eea`。
+源码 SHA-256 为 `6c9f97b9bc373b9ab285c4a24024d1b0506b674d26ddeb7229f1bd9c875287fa`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `1ade723d986c9e9df1622d34c4a7432ca95ab23e211cc8ea9efb63995fa600c7`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `1ade723d986c9e9df1622d34c4a7432ca95ab23e211cc8ea9efb63995fa600c7`。

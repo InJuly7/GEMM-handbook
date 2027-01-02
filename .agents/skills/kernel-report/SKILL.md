@@ -5,6 +5,8 @@ description: 用 Nsight Compute 和 KDA 分析 NVIDIA Kernel, 按输入场景写
 
 # Kernel 测试报告
 
+解释 CUDA 代码时, 按[共享代码规范](../kernel-tune/references/cuda-style.md)核对作用域、矩阵行列命名和每线程搬运量.
+
 1. **一页一个场景, 一版代码.** 按 [kernel-tune 主线准入策略](../kernel-tune/references/mainline.md)确认场景和基线. 用[主线模板](assets/mainline.md)写单页, [路线表](assets/roadmap.md)串联同一场景各版, [短报](assets/report.md)用于章节摘要.
 2. **先讲当前性能.** 开头给耗时, 相对基线的比例和加速比. 对照源码说明输入输出, 执行分工, 吞吐与带宽, 峰值利用率, Roofline 和关键代码变化. 点明收益, 代价和适用条件.
 3. **逐项对比.** 每个单项 A-E 和每组协同各写观察, 分析, 策略, 再给独立的三列 NCU 实测表 "指标英文(中文) | 基线数值 | 该优化版本 Kernel 数值". 标出具体版本, 以本版为基线. 组合只用组合实测, 缺测标明原因.

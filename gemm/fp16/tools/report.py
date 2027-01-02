@@ -99,10 +99,14 @@ def line(track, name, parent):
         "h09_roles": "if (ctx.is_load_thread()) {",
     }
     if track == "leet":
-        marker = {"mma": "HMMA16816(acc", "ld-a": "LDMATRIX_X4(ra", "ld-b": "LDMATRIX_X2_T(rb",
+        marker = {"lane-n": "const int n = wn + 8 * j", "slots3": "constexpr int STAGES = 3;",
+                  "mma": "HMMA16816(acc", "ld-a": "LDMATRIX_X4(ra", "ld-b": "LDMATRIX_X2_T(rb",
                   "pad-b": "LDB = 136", "xor-a": "physical = ak ^", "async-a": "to_shared(ad)), as, 16);",
                   "async-b": "to_shared(bd)), bs, 16);", "lookahead": "for (int i = STAGES - 1; i < tiles;",
                   "next-a": "read_a(0, 0);", "next-b": "read_b(0, 0);", "wait1": "CP_ASYNC_WAIT_GROUP(1);"}
+        if any("st_gmem_C_r" in line for line in s):
+            marker.update({"xor-a": "^ ((st_smem_A_r", "async-a": "to_shared(st_smem_A)), ld_gmem_A",
+                           "async-b": "to_shared(st_smem_B)), ld_gmem_B"})
         point = PLAN[track][name]["point"].removeprefix("control-")
         if point in marker:
             anchors[name] = marker[point]
@@ -117,7 +121,9 @@ def line(track, name, parent):
     diff = SequenceMatcher(None, lines(parent), s, autojunk=False)
     for op, _, _, a, b in diff.get_opcodes():
         if op != "equal" and a > 5:
-            return a + 1
+            for i in range(a, max(b, a + 1)):
+                if i < len(s) and s[i].strip() and not s[i].strip().startswith(("//", "#include")):
+                    return i + 1
     raise ValueError(name)
 
 
@@ -324,7 +330,7 @@ def build(track, root):
         if n in MAINLINE and Path(file).name == n + ".cu":
             file = MAINLINE[n].name
         total = int(raw["smsp__pcsamp_sample_count"])
-        page += ["", "## NCU 分解", "", f"最热源行 `{file}:{lineno}` 占 {samples}/{total} 个 PC 样本，"
+        page += ["", "## NCU 分解", "", f"采样时最热源行 `{file}:{lineno}` 占 {samples}/{total} 个 PC 样本，"
                  f"其中 `{stall}` 有 {count} 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。", "",
                  f"目标函数静态 SASS 摘要为 {asm[n][0]}。下表来自动态计数器。", "",
                  f"| [指标定义]({relpath(METRICS, dest)}) | " + " | ".join(PAGES[m].stem for m in group) + " |", "|---|" + "---:|" * len(group)]
@@ -344,7 +350,7 @@ def build(track, root):
                  f"本地采集在 `{d}/{n}.ncu-rep`，同名目录保存四轮日志和 SASS。", "",
                  f"源码 SHA-256 为 `{digest}`。"]
         if measured != digest:
-            page += ["", "采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 "
+            page += ["", "文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 "
                      f"`{measured}`。"]
         save(PAGES[n], page)
     save_index(track, index, experiment_rows)

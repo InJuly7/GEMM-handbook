@@ -2,7 +2,7 @@
 
 **双槽容量不变，提前发下一轮拷贝并在当前计算后等待**
 
-[路线表](README.md) · [本版代码](../../src/restore/l18_pingpong.cu#L49) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L327) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l18_pingpong.cu#L56) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L327) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 6.6816 ms，82.28 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　动态共享 KiB/CTA 为 33，活跃 warp 占比 % 为 36.429。同批参照 [l_ref](l_ref.md) 分别为 49.5 和 24.519。
 
-**改哪里**　[只改这一项](../../src/restore/l18a_slots3.cu#L30)。三级序言多准备一块，保留严格等待，观察资源和填充开销。
+**改哪里**　[只改这一项](../../src/restore/l18a_slots3.cu#L37)。三级序言多准备一块，保留严格等待，观察资源和填充开销。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -59,7 +59,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `l18_pingpong.cu:72` 占 292516/444814 个 PC 样本，其中 `math_pipe_throttle` 有 222841 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `l18_pingpong.cu:72` 占 292516/444814 个 PC 样本，其中 `math_pipe_throttle` 有 222841 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HMMA ×64、LDGDEPBAR ×2、LDGSTS ×8、LDSM ×32、STG ×32。下表来自动态计数器。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l18_pingpong.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l18_pingpong.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `36dbd27ad9fd1fb692eb12878382b7c488bd38d4fefeb2cd6f39a466d9a13e3f`。
+源码 SHA-256 为 `64da0809215c6abf688ac45bcb563efa8a262f2781b365ea2c1be598c6eda38f`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `afbed3eda9cbb1a708591ae883413e47a116eb4e908fead153c33c4ae92e889a`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `afbed3eda9cbb1a708591ae883413e47a116eb4e908fead153c33c4ae92e889a`。

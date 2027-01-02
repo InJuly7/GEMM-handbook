@@ -6,16 +6,18 @@
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a stream_64.cu -lcublas -o bench && ./bench
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a vote_only.cu -lcublas -o bench && ./bench
-@@ -43 +43 @@
+@@ -50,2 +50,2 @@
+-// gemm_fp16_stream_64<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);
 -__global__ void __launch_bounds__(256, 4) gemm_fp16_stream_64(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
++// gemm_fp16_vote_only<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);
 +__global__ void __launch_bounds__(256, 4) gemm_fp16_vote_only(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
-@@ -131 +130,0 @@
+@@ -154 +153,0 @@
 -            __syncthreads();
-@@ -133 +131,0 @@
+@@ -156 +154,0 @@
 -            __syncthreads();
-@@ -231 +229 @@
--    gemm_fp16_stream_64<<<grid, 256, Smem>>>(a, b, c, M, N, K, partials, counts);
-+    gemm_fp16_vote_only<<<grid, 256, Smem>>>(a, b, c, M, N, K, partials, counts);
-@@ -315 +313 @@
--    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_stream_64, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
-+    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_vote_only, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
+@@ -196 +194 @@
+-    if (Smem > 49152) configure_smem(gemm_fp16_stream_64, Smem);
++    if (Smem > 49152) configure_smem(gemm_fp16_vote_only, Smem);
+@@ -199 +197 @@
+-        gemm_fp16_stream_64<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);
++        gemm_fp16_vote_only<<<grid, 256, Smem>>>(a, b, c, M, N, K, ws.partials, ws.counts);

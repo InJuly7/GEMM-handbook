@@ -6,7 +6,7 @@ mkdir -p "$out"/{bin,logs,ncu}
 
 build() {
   local name=$1
-  sha256sum "${headers[0]}" instructions.hpp launch.hpp main.cu cublas.cu > "$out/logs/$name.sha256"
+  sha256sum "${headers[0]}" instructions.hpp launch.hpp main.cu cublas.cu ../../../../benchmark.hpp > "$out/logs/$name.sha256"
   nvcc -O3 -std=c++17 -lineinfo -Xptxas=-v \
     -gencode arch=compute_80,code=sm_80 -gencode arch=compute_90,code=sm_90 \
     -D"HGEMM_$name" main.cu cublas.cu -lcublas -o "$out/bin/$name" > "$out/logs/$name.build" 2>&1 ||

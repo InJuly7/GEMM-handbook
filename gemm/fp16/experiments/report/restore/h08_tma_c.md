@@ -53,9 +53,10 @@ C 经 TMA 写回，写组提交及等待避免覆盖仍在读取的共享缓冲.
 
 目标函数静态 SASS 为 HGMMA ×32、SHFL ×64、UTMACMDFLUSH ×1、UTMALDG ×11、UTMAPF ×2、UTMASTG ×1.
 
-- 发布源码 SHA-256 `4b80a041839946e30c374880f3841a005cb0afe180825aaa45e7249666c612cd`
+- 提取前源码 SHA-256 `4b80a041839946e30c374880f3841a005cb0afe180825aaa45e7249666c612cd`
+- 当前 .cu SHA-256 `963358e70a23f92a16116ba5f8999f70372de43dabbf838d302a55018d284596`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
 - 采样源码 SHA-256 `e20765e35695cfae5fe7ba68eedf03cf74a71119325836c4e3fcdb057646d576`
-- 两版目标指令编码 SHA-256 均为 `93be1c0edbc4c3eb236d925ae971d8d15dcd4d4eee7bf0a7cd2a9aca247c643d`
+- 提取前后目标指令编码 SHA-256 均为 `93be1c0edbc4c3eb236d925ae971d8d15dcd4d4eee7bf0a7cd2a9aca247c643d`
 - 改写前模板版目标指令编码 SHA-256 `7b31b6458ca02b16d1115d574acb6a7a4b66ccf5206c31f4e9ba4fa93c2ebd3f`
 
 <details>

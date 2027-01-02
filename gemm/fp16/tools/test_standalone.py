@@ -59,7 +59,7 @@ class StandaloneTest(TestCase):
             name = f"gemm_fp16_{src.stem}"
             self.assertEqual(kernel_name(src), name)
             code = src.read_text()
-            self.assertEqual(code.count(name), 3)
+            self.assertEqual(code.count(name), 4)
             with patch("pathlib.Path.read_text", return_value=code.replace(name, "humming")), self.assertRaises(ValueError):
                 verify_source(src)
 

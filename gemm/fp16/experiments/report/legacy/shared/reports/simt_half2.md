@@ -6,7 +6,7 @@
 
 **本版指标**　每个 warp 一条 half2 写指令只写 128 B，却触及 15.97 个 32 B 扇区。按当前分工要写 8 行，每行 16 B，若每行装进一个扇区，只需 8 个。L1 命中已达 97.16%，仍有 65.14% 的 lg_throttle 样本，值得先查地址分布。
 
-**改哪里**　固定每线程 8×8 输出和 A 索引。把 [B 读取](../../../../src/legacy/shared/simt/simt_half2.hpp#L23)、[C 写回](../../../../src/legacy/shared/simt/simt_half2.hpp#L38)的四个相邻 lane 从跨 8 个 half 改为跨 2 个 half，保持每个线程的 B 与 C 列对应。
+**改哪里**　固定每线程 8×8 输出和 A 索引。把 [B 读取](../../../../src/legacy/shared/simt/simt_half2.hpp#L30)、[C 写回](../../../../src/legacy/shared/simt/simt_half2.hpp#L45)的四个相邻 lane 从跨 8 个 half 改为跨 2 个 half，保持每个线程的 B 与 C 列对应。
 
 **验证标准**　写扇区/请求应接近 8，读扇区也应下降。若读请求仍约 1611 M、lg_throttle 不降，下一步改 CTA 复用。单靠写回预计收益小。
 
@@ -20,9 +20,9 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 1.3206%（限 2%）。
 
-[K 循环](../../../../src/legacy/shared/simt/simt_half2.hpp#L17)每轮处理 32 个 K 元素，但每个线程都从全局地址取 A、B。每线程用 8×4 个 half2 累加 8×8 个输出，A 标量复制到两个分量。相邻 lane 在同一行的 B 起点相隔 8 个 half。
+[K 循环](../../../../src/legacy/shared/simt/simt_half2.hpp#L24)每轮处理 32 个 K 元素，但每个线程都从全局地址取 A、B。每线程用 8×4 个 half2 累加 8×8 个输出，A 标量复制到两个分量。相邻 lane 在同一行的 B 起点相隔 8 个 half。
 
-[读取 A](../../../../src/legacy/shared/simt/simt_half2.hpp#L28)是最大采样热点。lg_throttle 占 65.14%，可发射 warp 仅 0.299。即使 L1 返回了数据，仍需要发出这些读指令。
+[读取 A](../../../../src/legacy/shared/simt/simt_half2.hpp#L35)是最大采样热点。lg_throttle 占 65.14%，可发射 warp 仅 0.299。即使 L1 返回了数据，仍需要发出这些读指令。
 
 热点行 `v00.cu:40` 占可定位样本的 44.2%，其中 `lg_throttle` 有 1,295,133 个样本。
 
