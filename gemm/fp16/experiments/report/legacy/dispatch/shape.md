@@ -66,7 +66,7 @@
 <summary>正确性、采集和运行命令 · 12 次启动各覆盖 KDA 118/123 项</summary>
 
 - [基线](../../../../../../codex-output/h20-shape/src/square_stream/config.json)为上一轮的 `square_stream`。WGMMA、Stream-K、3 级流水、普通异步拷贝，CTA 128×128×32，warp 64×32×32，78 SM × 2 CTA，每 CTA 256 线程。沿用 Humming 2c3631b 的[实验副本](../../../../../../codex-output/humming-steps/experiment.diff)，仅放行 FP16 权重并启用行号。无量化，通道缩放为 1。未改 CUDA kernel。
-- M、N、K 分别为 4096、8192、8192。A[M,K]、B[K,N]、C[M,N] 均从行主序出发，Humming 消费 B[K/8,N,8]。输入、累加与输出均为 FP16。[生成器](../../../src/legacy/shared/main.cu#L38)种子为 0x12345678、0x9abcdef0。逐元素核对实际权重，C 预填 NaN，再对照 [cuBLAS FP32](../../../src/legacy/shared/cublas.cu) 检查 33,554,432 个输出。
+- M、N、K 分别为 4096、8192、8192。A[M,K]、B[K,N]、C[M,N] 均从行主序出发，Humming 消费 B[K/8,N,8]。输入、累加与输出均为 FP16。[生成器](../../../../benchmark.hpp#L125)种子为 0x12345678、0x9abcdef0。逐元素核对实际权重，C 预填 NaN，再对照 [cuBLAS FP32](../../../src/legacy/shared/cublas.cu) 检查 33,554,432 个输出。
 - [计时](../../../../tools/legacy/SM90/shape.py#L28)分两组，每组 6 个新进程，每进程交错运行各配置并轮换顺序。每配置预热 5 次，用 CUDA Event 测 7 批，每批连续执行 3 次取均值，先取进程内中位数，再取进程间中位数。使用预分配缓冲区，排除建层、JIT 和分配。动态 B 场景每次重排同一输入，未模拟上游生成 B 的时间或缓存状态。
 - [环境](../../../../../../codex-output/h20-shape/env.txt)为驱动 580.105.08、CUDA 12.8.93、PyTorch 2.8.0+cu128，[NVRTC 与 ptxas](../../../../../../codex-output/h20-shape/src/square_stream/cmdline.json) 使用 sm_90a、-O3 和行号。正常计时未锁频，保留了[首轮](../../../../../../codex-output/h20-shape/gpu.csv)与[复测](../../../../../../codex-output/h20-shape/confirm/gpu.csv)的 100 ms 采样。
 - [全部校验通过](../../../../../../codex-output/h20-shape/checks.txt)。小整数 ±1/±2 与参考完全一致，均匀随机 [-0.5,0.5) 最大相对 L2 为 0.3304%，阈值 2%，无非有限值。主实验两组中每个配置的 cubin 逐字节相同，交叉组复用的三个配置也与主实验相同。显存占用超过 1500 MiB 的采样均为 SM 1980 MHz、显存 3201 MHz。

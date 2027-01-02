@@ -6,11 +6,11 @@
 
 **本版指标**　长依赖已不足 1%，但 barrier 占 19.18%，其中 85,211 个样本落在稳态 CTA 屏障。每轮 wait_group 0 要等所有已提交拷贝。若各 warp 到达时间不齐，先到者只能等。
 
-**改哪里**　固定 .cg 和 L2::128B，把 [预装一块](../../../../src/legacy/shared/pipeline/smem_double_buffer.hpp#L66)改为两块，[切槽等待](../../../../src/legacy/shared/pipeline/smem_double_buffer.hpp#L72)改成 wait_group 1。第三槽负责下一次搬运，读已完成的最老一组，保留 CTA 屏障，尾部单独排空。
+**改哪里**　固定 .cg 和 L2::128B，把 [预装一块](../../../../src/legacy/shared/pipeline/smem_double_buffer.hpp#L73)改为两块，[切槽等待](../../../../src/legacy/shared/pipeline/smem_double_buffer.hpp#L79)改成 wait_group 1。第三槽负责下一次搬运，读已完成的最老一组，保留 CTA 屏障，尾部单独排空。
 
 **验证标准**　看 barrier 与总指令能否从 19.18%、476.23 M 同降，HMMA 能否高于 85.82%。共享占用从 33 增到 49.5 KiB/CTA，要复查驻留率。长依赖已低，预计收益有限。
 
-**实验回看**　[multistage_pipeline](multistage_pipeline.md) 的 barrier 降至 17.34%，总指令降到 429.97 M，HMMA 升到 88.05%，节时 2.55%。对照 [double_buffer_ca](../../../../src/legacy/shared/experiments/double_buffer_ca.hpp#L72) → [multistage_ca](../../../../src/legacy/shared/experiments/multistage_ca.hpp#L72) 也节时 2.07%。级数和循环生成代码一起变化，无法单独给等待指令计功。
+**实验回看**　[multistage_pipeline](multistage_pipeline.md) 的 barrier 降至 17.34%，总指令降到 429.97 M，HMMA 升到 88.05%，节时 2.55%。对照 [double_buffer_ca](../../../../src/legacy/shared/experiments/double_buffer_ca.hpp#L79) → [multistage_ca](../../../../src/legacy/shared/experiments/multistage_ca.hpp#L79) 也节时 2.07%。级数和循环生成代码一起变化，无法单独给等待指令计功。
 
 ## 本版改动与证据
 
@@ -20,7 +20,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-上一页是 cp_async。本次配对用 [l2_prefetch](../../../../src/legacy/shared/experiments/l2_prefetch.hpp) 作父版，已启用 .cg 和 L2::128B。[序言](../../../../src/legacy/shared/pipeline/smem_double_buffer.hpp#L66)先装一块，[稳态](../../../../src/legacy/shared/pipeline/smem_double_buffer.hpp#L70)向另一个槽发拷贝，计算当前槽，再 wait_group 0 和 CTA 同步。
+上一页是 cp_async。本次配对用 [l2_prefetch](../../../../src/legacy/shared/experiments/l2_prefetch.hpp) 作父版，已启用 .cg 和 L2::128B。[序言](../../../../src/legacy/shared/pipeline/smem_double_buffer.hpp#L73)先装一块，[稳态](../../../../src/legacy/shared/pipeline/smem_double_buffer.hpp#L77)向另一个槽发拷贝，计算当前槽，再 wait_group 0 和 CTA 同步。
 
 相对实际父版，long_scoreboard 17.20% → 0.98%，但总指令 307.12 M → 476.23 M，短依赖 2.50% → 10.38%。占用仍约 36%，指令和共享访问代价更值得查。使用 .ca 的双级也慢于同策略的单级。
 

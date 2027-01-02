@@ -4,11 +4,11 @@
 
 ## 捕获范围
 
-- 测量 ID `p14_pingpong`, SHA-256 `b41aadacd6b84d01a13f7a2bddf926d09c07c42be0842901f24e094deaf66568`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
+- 测量 ID `p14_pingpong`, 采样 SHA-256 `b41aadacd6b84d01a13f7a2bddf926d09c07c42be0842901f24e094deaf66568`, 当前 .cu SHA-256 `3b2e8d5af84d312f6e066bcb92f3393bc1c1e22793f6bf569681b25117cc940e`. 归档目录 `codex-output/fp16/leet`, 路径相对仓库根目录.
 - H20-3e, sm_90a, CUDA 12.8.93, 驱动 580.105.08, NCU 2025.1.1. CUDA Event 预热 5 次, 每序 7 批, 每批 3 次. 输入种子 0x12345678 和 0x9abcdef0. 无 profiler 计时.
 - `p14_pingpong.ncu-rep` 只取均匀随机输入第 6 次匹配启动, kernel replay, cache-control all, clock-control base. KDA `gemm(const __half *, const __half *, __half *, int, int, int)`, 118/123 项有效, 原始 2133 项. 未解析项见 `codex-output/fp16/leet/kda/coverage.json`, 不按 0 处理.
 - 设备与计数来自 `codex-output/fp16/leet/kda/metrics_all_p14_pingpong.json`. `sm__ops_path_tensor_op_hmma_src_fp16_dst_fp16_sparsity_off.avg.peak_sustained` = 682.667, 稠密 FP16 输入与累加, 单位为 FLOP/SM/周期. 按 78 SM 和 1.98 GHz 估算. NCU 实测 SM 时钟 1.662 GHz. 显存峰值用位宽 / 8 乘双倍显存时钟.
-- 静态 SASS `p14_pingpong/sass.gz` 为 HMMA x64, LDGDEPBAR x2, LDGSTS x8, LDSM x32, STG x32. `kda/stall_hotspots_p14_pingpong.txt` 最热行 `p14_pingpong.cu:71` 占 292196/434489 个 PC 样本, 其中 math_pipe_throttle 有 215612 个. 等待样本不能直接换算成节时.
+- 静态 SASS `p14_pingpong/sass.gz` 为 HMMA x64, LDGDEPBAR x2, LDGSTS x8, LDSM x32, STG x32. `kda/stall_hotspots_p14_pingpong.txt` 采样时最热行 `p14_pingpong.cu:71` 占 292196/434489 个 PC 样本, 其中 math_pipe_throttle 有 215612 个. 等待样本不能直接换算成节时.
 
 ## 计时与准入
 

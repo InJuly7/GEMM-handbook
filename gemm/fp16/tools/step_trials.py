@@ -1,5 +1,6 @@
 """Recompute the extra retained edges from both batches, not from displayed ratios."""
 from decimal import Decimal
+import driver
 from hashlib import sha256
 import json
 from statistics import median
@@ -57,9 +58,7 @@ class Step:
             key = IDS[cap.name]
             row = DATA[self.batch][key]
             fresh = DATA["confirm"][key]
-            start = 6 if key in ("grid", "unroll", "ss") else 4
-            body = b"\n".join(MAINLINE[cap.name].read_bytes().splitlines()[start:])
-            if (sha256(body).hexdigest() != row["body"] or row["body"] != fresh["body"]
+            if (driver.verified(MAINLINE[cap.name])["body"] != row["body"] or row["body"] != fresh["body"]
                     or row["sass"] != fresh["sass"] or row["sha256"] == fresh["sha256"]):
                 raise ValueError(f"{key}: source, SASS or validation mismatch")
         x, y = IDS[a.name], IDS[b.name]

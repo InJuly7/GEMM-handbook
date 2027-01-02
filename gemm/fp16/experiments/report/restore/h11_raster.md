@@ -53,9 +53,10 @@ M 分组为 36，检查同列 B 的复用距离.
 
 目标函数静态 SASS 为 HGMMA ×32、SHFL ×64、USETMAXREG ×2、UTMACMDFLUSH ×1、UTMALDG ×9、UTMAPF ×2、UTMASTG ×1.
 
-- 发布源码 SHA-256 `af7a8dd426f94b8c8bd83971cf4f4bc2a931ccb040645a599b8083f9902ddc12`
+- 提取前源码 SHA-256 `af7a8dd426f94b8c8bd83971cf4f4bc2a931ccb040645a599b8083f9902ddc12`
+- 当前 .cu SHA-256 `87d3678d81edd254a2a62ea18b385b8add8a21a91039c7c909199eeae7d9c6a7`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
 - 采样源码 SHA-256 `6e6a27bf07eb662f39dff3ea05a061bd34224962ec6b27e636d0c9a6cf4d6f5a`
-- 两版目标指令编码 SHA-256 均为 `c11dd5377ee4579bb5342ca5bc09fa1e153071e738b69d9cafc5b445107c6b8d`
+- 提取前后目标指令编码 SHA-256 均为 `c11dd5377ee4579bb5342ca5bc09fa1e153071e738b69d9cafc5b445107c6b8d`
 - 改写前模板版目标指令编码 SHA-256 `7d628fcce6657eec4eadf469c62b0df48ec8972e8e8175d30804e7c30b3d454d`
 
 <details>

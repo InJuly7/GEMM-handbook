@@ -3,9 +3,9 @@
 @@ -2,3 +2,3 @@
 -// p15_next_a | p14_pingpong | software-prefetch | 下一轮开始前先取 A 首片段
 -// LeetCUDA 8cf84d6 · hgemm_mma_stage_swizzle.cu · SM90a · CUDA 12.8
--// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a p15_next_a.cu -lcublas -o bench && ./bench
+-// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a next_a.cu -lcublas -o bench && ./bench
 +// unroll_two | mainline=16_next_a | baseline=p15_next_a | direction=loop-unroll | change=K32 外循环展开两次
 +// 思路来源: LeetCUDA 8cf84d6, FP16 sm_90a.
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a unroll_two.cu -lcublas -o bench && ./bench
-@@ -93,0 +94 @@
+@@ -99,0 +100 @@
 +#pragma unroll 2

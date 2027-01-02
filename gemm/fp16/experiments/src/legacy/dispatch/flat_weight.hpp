@@ -4,6 +4,12 @@
 #pragma once
 #include "../shared/instructions.hpp"
 // persistent | mainline=- | baseline=flat_weight | direction=persistent-scheduling | change=156 个常驻 CTA 循环取块.
+// 默认 M=4096, N=8192, K=8192. 输入 A[M,K], B[K,N], 输出 C[M,N], 均为行主序 FP16.
+// 启动前将 B 按 [K/8,N,8] 预排. grid 为 2048 个 CTA 或常驻 156 个 CTA.
+// block(256,1,1) = 8 warps, 每 CTA 处理 128x128x32.
+// warp = threadIdx.x / 32, lane = threadIdx.x % 32. 2x4 个 warp 沿 MxN 各算 64x32.
+// 每 warp 用 m16n8k16 MMA, 每线程累加 64 个 FP16 值.
+// selected<<<repeat_tiles ? 156 : 2048, 256, Smem>>>(a, b, c, M, N, K);
 template <bool Persistent>
 __global__ void __launch_bounds__(256)
     hgemm_flat_weight(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {

@@ -6,10 +6,18 @@
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a wgmma_panel.cu -lcublas -o bench && ./bench
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a grid_78.cu -lcublas -o bench && ./bench
-@@ -34 +34 @@
+@@ -35 +35 @@
+-// grid(64,32,1), block(256,1,1) = 8 warps, 每 CTA 处理 128x128x32.
++// grid(78,1,1), block(256,1,1) = 8 warps, 每 CTA 处理 128x128x32.
+@@ -37,3 +37,4 @@
+-// dim3 grid(Stripe / BN, M / BM, N / Stripe);
+-// gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 -__global__ void __launch_bounds__(256) gemm_fp16_wgmma_panel(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
++// 常驻 CTA 按 gridDim.x 步长领取完整块.
++// dim3 grid(78);
++// gemm_fp16_grid_78<<<grid, 256, Smem>>>(a, b, c, M, N, K);
 +__global__ void __launch_bounds__(256) gemm_fp16_grid_78(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
-@@ -36,56 +36,52 @@
+@@ -41,16 +42,17 @@
 -    const int row = blockIdx.y * 128, col = blockIdx.x * 128;
 -    // Two warpgroups split M into 64-row halves. A warp stores 16 full rows.
 -    const int group = warp / 4;
@@ -26,46 +34,6 @@
 -        const int ar = tid / 2, ak = tid % 2 * 8;
 -        const int bk = tid / 16, bn = tid % 16 * 8;
 -        const int physical = ak ^ ((ar & 4) << 1);
--#pragma unroll
--        for (int p = 0; p < 2; ++p) {
--            half *ad = sa + (p * STAGES + stage) * 2048 + ar * 16 + physical;
--            half *bd = sb + (p * STAGES + stage) * 2048 + offset_b(bk, bn);
--            const half *as = A + (row + ar) * K + k + p * 16 + ak;
--            const half *bs = B + (k + p * 16 + bk) * N + col + bn;
--            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(ad)), as, 16);
--            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
--        }
--        CP_ASYNC_COMMIT_GROUP();
--    };
--    uint32_t acc[32] = {};
--    auto compute_tile = [&](int stage) {
--#pragma unroll
--        for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
--        WGMMA_FENCE();
--#pragma unroll
--        for (int p = 0; p < 2; ++p) {
--            int off = (p * STAGES + stage) * 2048;
--            unsigned a = __cvta_generic_to_shared(sa + off + group * 64 * 16);
--            unsigned b = __cvta_generic_to_shared(sb + off);
--            // Descriptor strides are in 16-byte units. A keeps the original XOR.
--            uint64_t da = (3ull << 62) | (16ull << 32) | (a >> 4);
--            uint64_t db = (1ull << 62) | (64ull << 32) | (128ull << 16) | (b >> 4);
--            WGMMA_M64N128K16_F16F16F16(acc, da, db);
--        }
--        WGMMA_COMMIT_GROUP();
--        WGMMA_WAIT_GROUP(0);
--#pragma unroll
--        for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
--    };
--    // One group per K=32 tile. A CTA barrier also protects stage reuse.
--    const int tiles = K / 32;
--#pragma unroll
--    for (int i = 0; i < STAGES - 1; ++i) load_tile(i * 32, i);
--    CP_ASYNC_WAIT_GROUP(0);
--    __syncthreads();
--    for (int i = STAGES - 1; i < tiles; ++i) {
--        load_tile(i * 32, i % STAGES);
--        compute_tile((i + 1) % STAGES);
 +    // A resident CTA visits tiles separated by the grid size.
 +    for (int tile = blockIdx.x; tile < (M / 128) * (N / 128); tile += gridDim.x) {
 +        const int row = tile / (N / 128) * 128, col = tile % (N / 128) * 128;
@@ -83,7 +51,19 @@
 +            const int ar = tid / 2, ak = tid % 2 * 8;
 +            const int bk = tid / 16, bn = tid % 16 * 8;
 +            const int physical = ak ^ ((ar & 4) << 1);
-+#pragma unroll
+@@ -58,12 +60,12 @@
+-        for (int p = 0; p < 2; ++p) {
+-            half *ad = sa + (p * STAGES + stage) * 2048 + ar * 16 + physical;
+-            half *bd = sb + (p * STAGES + stage) * 2048 + offset_b(bk, bn);
+-            const half *as = A + (row + ar) * K + k + p * 16 + ak;
+-            const half *bs = B + (k + p * 16 + bk) * N + col + bn;
+-            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(ad)), as, 16);
+-            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
+-        }
+-        CP_ASYNC_COMMIT_GROUP();
+-    };
+-    uint32_t acc[32] = {};
+-    auto compute_tile = [&](int stage) {
 +            for (int p = 0; p < 2; ++p) {
 +                half *ad = sa + (p * STAGES + stage) * 2048 + ar * 16 + physical;
 +                half *bd = sb + (p * STAGES + stage) * 2048 + offset_b(bk, bn);
@@ -96,10 +76,23 @@
 +        };
 +        uint32_t acc[32] = {};
 +        auto compute_tile = [&](int stage) {
-+#pragma unroll
+@@ -71,2 +73,2 @@
+-        for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
+-        WGMMA_FENCE();
 +            for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
 +            WGMMA_FENCE();
-+#pragma unroll
+@@ -74,11 +76,11 @@
+-        for (int p = 0; p < 2; ++p) {
+-            int off = (p * STAGES + stage) * 2048;
+-            unsigned a = __cvta_generic_to_shared(sa + off + group * 64 * 16);
+-            unsigned b = __cvta_generic_to_shared(sb + off);
+-            // Descriptor strides are in 16-byte units. A keeps the original XOR.
+-            uint64_t da = (3ull << 62) | (16ull << 32) | (a >> 4);
+-            uint64_t db = (1ull << 62) | (64ull << 32) | (128ull << 16) | (b >> 4);
+-            WGMMA_M64N128K16_F16F16F16(acc, da, db);
+-        }
+-        WGMMA_COMMIT_GROUP();
+-        WGMMA_WAIT_GROUP(0);
 +            for (int p = 0; p < 2; ++p) {
 +                int off = (p * STAGES + stage) * 2048;
 +                unsigned a = __cvta_generic_to_shared(sa + off + group * 64 * 16);
@@ -111,46 +104,50 @@
 +            }
 +            WGMMA_COMMIT_GROUP();
 +            WGMMA_WAIT_GROUP(0);
-+#pragma unroll
+@@ -86,4 +88,4 @@
+-        for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
+-    };
+-    // One group per K=32 tile. A CTA barrier also protects stage reuse.
+-    const int tiles = K / 32;
 +            for (int i = 0; i < 32; ++i) WGMMA_REG_FENCE(acc[i]);
 +        };
 +        // One group per K=32 tile. A CTA barrier also protects stage reuse.
 +        const int tiles = K / 32;
-+#pragma unroll
+@@ -91,6 +93 @@
+-    for (int i = 0; i < STAGES - 1; ++i) load_tile(i * 32, i);
+-    CP_ASYNC_WAIT_GROUP(0);
+-    __syncthreads();
+-    for (int i = STAGES - 1; i < tiles; ++i) {
+-        load_tile(i * 32, i % STAGES);
+-        compute_tile((i + 1) % STAGES);
 +        for (int i = 0; i < STAGES - 1; ++i) load_tile(i * 32, i);
-@@ -94,10 +90,17 @@
+@@ -99 +96,6 @@
 -    }
--#pragma unroll
--    for (int i = 0; i < STAGES - 1; ++i) {
--        compute_tile((tiles - STAGES + 1 + i) % STAGES);
--    }
--#pragma unroll
--    for (int j = 0; j < 16; ++j) {
--        int offset = (row + warp * 16 + lane / 4) * N + col + j * 8 + lane % 4 * 2;
--        *reinterpret_cast<uint32_t *>(C + offset) = acc[j * 2];
--        *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[j * 2 + 1];
 +        for (int i = STAGES - 1; i < tiles; ++i) {
 +            load_tile(i * 32, i % STAGES);
 +            compute_tile((i + 1) % STAGES);
 +            CP_ASYNC_WAIT_GROUP(0);
 +            __syncthreads();
 +        }
-+#pragma unroll
+@@ -101,3 +103,3 @@
+-    for (int i = 0; i < STAGES - 1; ++i) {
+-        compute_tile((tiles - STAGES + 1 + i) % STAGES);
+-    }
 +        for (int i = 0; i < STAGES - 1; ++i) {
 +            compute_tile((tiles - STAGES + 1 + i) % STAGES);
 +        }
-+#pragma unroll
+@@ -105,4 +107,6 @@
+-    for (int j = 0; j < 16; ++j) {
+-        int offset = (row + warp * 16 + lane / 4) * N + col + j * 8 + lane % 4 * 2;
+-        *reinterpret_cast<uint32_t *>(C + offset) = acc[j * 2];
+-        *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[j * 2 + 1];
 +        for (int j = 0; j < 16; ++j) {
 +            int offset = (row + warp * 16 + lane / 4) * N + col + j * 8 + lane % 4 * 2;
 +            *reinterpret_cast<uint32_t *>(C + offset) = acc[j * 2];
 +            *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[j * 2 + 1];
 +        }
 +        __syncthreads();
-@@ -181,2 +184,2 @@
--    dim3 grid(Stripe / BN, M / BM, N / Stripe);
--    gemm_fp16_wgmma_panel<<<grid, 256, Smem>>>(a, b, c, M, N, K);
-+    dim3 grid(78);
-+    gemm_fp16_grid_78<<<grid, 256, Smem>>>(a, b, c, M, N, K);
-@@ -264 +267 @@
--    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_wgmma_panel, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
-+    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_grid_78, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
+@@ -115 +119,2 @@
+-#define FP16_KERNEL gemm_fp16_wgmma_panel
++#define FP16_KERNEL gemm_fp16_grid_78
++#define FP16_RESIDENT 78

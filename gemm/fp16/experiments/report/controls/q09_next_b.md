@@ -2,7 +2,7 @@
 
 **下一轮开始前先取 B 首片段**
 
-[路线表](README.md) · [本版代码](../../src/controls/q09_next_b.cu#L94) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L447) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/controls/q09_next_b.cu#L100) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L447) · [测试口径](../../../README.md)
 
 **未稳定加速**　随机输入 6.0234 ms，91.27 TFLOP/s。
 
@@ -52,7 +52,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `q09_next_b.cu:75` 占 317584/399651 个 PC 样本，其中 `math_pipe_throttle` 有 294614 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `q09_next_b.cu:75` 占 317584/399651 个 PC 样本，其中 `math_pipe_throttle` 有 294614 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HMMA ×64、LDGDEPBAR ×2、LDGSTS ×8、LDSM ×32、STG ×32。下表来自动态计数器。
 
@@ -87,6 +87,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet gemm/fp16/experiments/src/controls/q09_next_b.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet/q09_next_b.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `49c7d81c6659f13384fbd2ff8ccd09a231c138af7bcb3bbc19b8979025e097b6`。
+源码 SHA-256 为 `4bb42374f1738910d500b8dcadade6d9b3b261db95894c42e75079db1a95024a`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `efe4589a36d9ebaf02d5c11a7f84ad0005f3e2824ef8b572dbd492f904417108`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `efe4589a36d9ebaf02d5c11a7f84ad0005f3e2824ef8b572dbd492f904417108`。

@@ -14,6 +14,7 @@ import subprocess
 import sys
 
 import leet_lineage
+import driver
 from standalone import kernel_name
 from experiment_metadata import header, previous_source
 from lineage import BATCHES, HISTORY, MAINLINE, NEW, PLAN, ROUTE, ROUTE_BASE, TRACKS, inventory, verified_digest, verify_product, verify_sources, verify_historical_threshold
@@ -145,11 +146,15 @@ def verify(track, root, timing_only=False):
         if main_only:
             parent = ROUTE_BASE[name]
             strategy = "+".join(ROUTE[name]["strategies"]) or "baseline"
-        require(s.count("int main(") == 1 and '#include "' not in s, src)
+        driver.verify_layout(src)
         d = out / name
-        measured = (d / "source.sha").read_text().split()[0]
+        manifest = (d / "source.sha").read_text().splitlines()
+        measured = manifest[0].split()[0]
         digest = verified_digest(src, family, measured)
-        if digest != measured:
+        if measured != digest:
+            require(root.resolve() == Path("codex-output/fp16").resolve() and len(manifest) == 1,
+                    f"stale capture for {src}, rebuild with the shared driver")
+        if digest != measured and src.parent.name in ("controls", "restore"):
             # Keep archived summaries and report titles byte-for-byte stable.
             title = previous_source(src).decode().splitlines()[1].split(" | ")[-1]
         sass = gzip.open(d / "sass.gz", "rt").read()
@@ -163,6 +168,8 @@ def verify(track, root, timing_only=False):
             leet_lineage.verify_product(src, sass)
         runs[name] = {t: read_trial(d / f"{t}.log") for t in TAGS}
         row = dict(parent=parent, strategy=strategy, title=title, sha256=digest, measured=measured)
+        if measured == digest:
+            row["headers"] = driver.check_capture(src, manifest)
         for case in CASES:
             v = [x for t in TAGS[:2] for x in runs[name][t][case]["ms"]]
             row[case] = dict(ms=median(v), low=min(v), high=max(v),

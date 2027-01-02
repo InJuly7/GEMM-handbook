@@ -6,7 +6,7 @@
 
 **本版指标**　HMMA 只达 63.62%。每个 K=16 面板，A 要 16 次 32 位加载，B 要 16 次半精度加载再拼接。普通共享读共 268.44 M，mio_throttle 占 37.87%。先检验是否被装载指令数量限制。
 
-**改哪里**　用 ldmatrix.x4 取代 [A 逐项读取](../../../../src/legacy/shared/tensor_core/mma.hpp#L43)，用 x2.trans 取代 [B 取数和移位](../../../../src/legacy/shared/tensor_core/mma.hpp#L54)。保持 MMA 数量、A/B 行宽和写回不变，让装载方式成为唯一设计变量。
+**改哪里**　用 ldmatrix.x4 取代 [A 逐项读取](../../../../src/legacy/shared/tensor_core/mma.hpp#L50)，用 x2.trans 取代 [B 取数和移位](../../../../src/legacy/shared/tensor_core/mma.hpp#L61)。保持 MMA 数量、A/B 行宽和写回不变，让装载方式成为唯一设计变量。
 
 **验证标准**　每面板由 32 次普通读改成 4+4 次矩阵读，预计约 67.109 M 条 LDSM。还要看 806.31 M 读波前能否下降，若波前持平，转查 bank 映射。单项收益不确定。
 
@@ -20,7 +20,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-[组装片段](../../../../src/legacy/shared/tensor_core/mma.hpp#L40)用 32 位读取拼 A，将 B 相邻两行的 half 移位打包。每 warp 算 64×32，[m16n8k16](../../../../src/legacy/shared/tensor_core/mma.hpp#L62)在每个 K=16 面板上覆盖 4×4 个子块，累加与写回坐标同步调整。
+[组装片段](../../../../src/legacy/shared/tensor_core/mma.hpp#L47)用 32 位读取拼 A，将 B 相邻两行的 half 移位打包。每 warp 算 64×32，[m16n8k16](../../../../src/legacy/shared/tensor_core/mma.hpp#L69)在每个 K=16 面板上覆盖 4×4 个子块，累加与写回坐标同步调整。
 
 HMMA 达本路径峰值的 63.62%。总指令降到 652.77 M，但普通共享读仍有 268.44 M，mio_throttle 达 37.87%。发射活跃降低也与每条指令做更多计算有关。
 

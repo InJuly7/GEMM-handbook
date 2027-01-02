@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../../src/intermediate/12_async_b.cu#L23)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程从全局向共享内存搬运 A 和 B, A 用同步拷贝, B 用 cp.async.ca. 按 K32 提交一组并等待完成, 全 CTA 同步后才用 ldmatrix.x4 取 A, ldmatrix.x2.trans 取 B.
+**[执行分工](../../src/intermediate/12_async_b.cu#L29)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程从全局向共享内存搬运 A 和 B, A 用同步拷贝, B 用 cp.async.ca. 按 K32 提交一组并等待完成, 全 CTA 同步后才用 ldmatrix.x4 取 A, ldmatrix.x2.trans 取 B.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,18 +41,17 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/12_async_b.cu#L45)相对基线 [11_xor_a](../../src/intermediate/11_xor_a.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/12_async_b.cu#L51)相对基线 [11_xor_a](../../src/intermediate/11_xor_a.cu) 的差分节选.
 
 ```diff
 @@ -9,0 +10,3 @@
 +#define CP_ASYNC_COMMIT_GROUP() asm volatile("cp.async.commit_group;\n" ::)
 +#define CP_ASYNC_WAIT_GROUP(n) asm volatile("cp.async.wait_group %0;\n" ::"n"(n))
 +#define CP_ASYNC_CA(dst, src, bytes) asm volatile("cp.async.ca.shared.global [%0], [%1], %2;\n" ::"r"(dst), "l"(src), "n"(bytes))
-@@ -42,2 +45,4 @@
+@@ -48 +51 @@
 -            *reinterpret_cast<int4 *>(bd) = *reinterpret_cast<const int4 *>(bs);
--        }
 +            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
-+        }
+@@ -49,0 +53,2 @@
 +        CP_ASYNC_COMMIT_GROUP();
 +        CP_ASYNC_WAIT_GROUP(0);
 ```
@@ -77,7 +76,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** A 每次也搬 16 B, 目标经 XOR 仍对齐. 由于 B 已建立提交和等待, 加入 A 不必再设一组同步.
 
-**策略** 在[本版计算循环](../../src/intermediate/12_async_b.cu#L44)将 A 改用 cp.async.ca 与 B 交错发出, 每 K32 共用一组. 组内在途数据增多, 需检查屏障与寄存器压力.
+**策略** 在[本版计算循环](../../src/intermediate/12_async_b.cu#L50)将 A 改用 cp.async.ca 与 B 交错发出, 每 K32 共用一组. 组内在途数据增多, 需检查屏障与寄存器压力.
 
 基线 `12_async_b` / A `dual_async`
 

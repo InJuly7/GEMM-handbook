@@ -53,9 +53,10 @@ B 描述符须保持 WGMMA 的逻辑列映射，单独验证五维载入.
 
 目标函数静态 SASS 为 HGMMA ×32、LDGSTS ×1、SHFL ×64、STG ×16、UTMALDG ×10、UTMAPF ×1.
 
-- 发布源码 SHA-256 `67e97844a1ee79da41c27da0c345342a1eeda9bf97a4d1d63bcae8f8d67d012e`
+- 提取前源码 SHA-256 `67e97844a1ee79da41c27da0c345342a1eeda9bf97a4d1d63bcae8f8d67d012e`
+- 当前 .cu SHA-256 `440e6eae342ff4b7e74fa9f9f8e8dec48419afce4d729050a481a9f9f19ec79b`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
 - 采样源码 SHA-256 `cbc308675b2c2ee3034ce6f9fc5bb3d7083a85e114c9788749729e4f344834e5`
-- 两版目标指令编码 SHA-256 均为 `176a6893f0eb3aebda51a908de2244eb68c49458d53fcaa0681ffb6f1a3bc631`
+- 提取前后目标指令编码 SHA-256 均为 `176a6893f0eb3aebda51a908de2244eb68c49458d53fcaa0681ffb6f1a3bc631`
 - 改写前模板版目标指令编码 SHA-256 `968f285eac7537753897d79ea2a7c5b0cb8ea216bcd2f088887c1927f98c4107`
 
 <details>

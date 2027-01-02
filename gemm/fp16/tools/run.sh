@@ -20,13 +20,19 @@ export out
 # The second source line records the immutable ID used in the original captures.
 measurement_id() { awk 'NR == 2 {print $2; exit}' "$1"; }
 export -f measurement_id
+source_hashes() {
+    local src=$1 deps=(gemm/fp16/benchmark.hpp)
+    if grep -q '^#define FP16_PACKED_ARGS ' "$src"; then deps+=(gemm/fp16/packed.hpp); fi
+    sha256sum "$src" "${deps[@]}"
+}
+export -f source_hashes
 build() {
     local src=$1 k
     k=$(measurement_id "$src")
     mkdir -p "$out/$k"
     nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a -Xptxas=-v "$src" -lcublas -lcuda -o "$out/$k/bench" >"$out/$k/build.log" 2>&1 || { head -25 "$out/$k/build.log"; return 1; }
     cuobjdump -sass "$out/$k/bench" | gzip >"$out/$k/sass.gz"
-    sha256sum "$src" >"$out/$k/source.sha"
+    source_hashes "$src" >"$out/$k/source.sha"
 }
 export -f build
 if (( $# )); then shift; fi
@@ -46,7 +52,7 @@ monitor=$!
 trap 'kill "$monitor" 2>/dev/null || true' EXIT
 for src in "${files[@]}"; do
     k=$(measurement_id "$src")
-    sha256sum -c "$out/$k/source.sha"
+    source_hashes "$src" | diff -u "$out/$k/source.sha" -
 done
 if [[ ${TIME:-1} == 1 ]]; then
     for tag in fwd rev aa_fwd aa_rev; do

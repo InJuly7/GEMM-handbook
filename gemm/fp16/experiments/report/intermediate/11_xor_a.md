@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../../src/intermediate/11_xor_a.cu#L20)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程搬两组 A/B 向量, 随后用 ldmatrix.x4 取 A, 用 ldmatrix.x2.trans 取 B.
+**[执行分工](../../src/intermediate/11_xor_a.cu#L26)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程搬两组 A/B 向量, 随后用 ldmatrix.x4 取 A, 用 ldmatrix.x2.trans 取 B.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,13 +41,13 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/11_xor_a.cu#L34)相对基线 [10_ld_b](../../src/intermediate/10_ld_b.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/11_xor_a.cu#L40)相对基线 [10_ld_b](../../src/intermediate/10_ld_b.cu) 的差分节选.
 
 ```diff
-@@ -34 +34 @@
+@@ -40 +40 @@
 -        const int physical = ak;
 +        const int physical = ak ^ ((ar & 4) << 1);
-@@ -55 +55 @@
+@@ -61 +61 @@
 -                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + c);
 +                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + (c ^ ((r & 4) << 1)));
 ```
@@ -72,7 +72,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** B 从全局到共享需要经过通用寄存器. 直接搬运可去掉中转指令, 单槽仍须等待, 暂时不能跨块重叠计算.
 
-**策略** 在[本版计算循环](../../src/intermediate/11_xor_a.cu#L42)将 B 改成 cp.async.ca, 同一 K32 提交一组并等待完成, 再由 CTA 同步发布. 保留 A 同步加载, 核查等待开销.
+**策略** 在[本版计算循环](../../src/intermediate/11_xor_a.cu#L48)将 B 改成 cp.async.ca, 同一 K32 提交一组并等待完成, 再由 CTA 同步发布. 保留 A 同步加载, 核查等待开销.
 
 基线 `11_xor_a` / A `12_async_b`
 
@@ -90,7 +90,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** A 的 XOR 只改变共享目标地址, 仍能按 16 B 搬运. 减少中转寄存器未必足以抵消提交和等待开销.
 
-**策略** 在[本版计算循环](../../src/intermediate/11_xor_a.cu#L41)只替换 A 的向量拷贝, 保留 XOR 与同步 B. 等待异步组完成再做 CTA 屏障, 检查等待是否延长.
+**策略** 在[本版计算循环](../../src/intermediate/11_xor_a.cu#L47)只替换 A 的向量拷贝, 保留 XOR 与同步 B. 等待异步组完成再做 CTA 屏障, 检查等待是否延长.
 
 基线 `11_xor_a` / B `q03_async_a`
 

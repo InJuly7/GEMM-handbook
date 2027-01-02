@@ -4,7 +4,7 @@
 
 ## 建议的优化方向 · 转向片段预载，先建立单套寄存器基线
 
-**本版指标**　long_scoreboard 已降到 0.90%，short_scoreboard 仍占 8.21%。35,551 个短依赖样本集中在 HMMA 所在行。[片段数组](../../../../src/legacy/shared/pipeline/multistage_pipeline.hpp#L42)填完就被 [HMMA](../../../../src/legacy/shared/pipeline/multistage_pipeline.hpp#L58) 消费，继续增加共享级数无法直接拉开这段距离。
+**本版指标**　long_scoreboard 已降到 0.90%，short_scoreboard 仍占 8.21%。35,551 个短依赖样本集中在 HMMA 所在行。[片段数组](../../../../src/legacy/shared/pipeline/multistage_pipeline.hpp#L49)填完就被 [HMMA](../../../../src/legacy/shared/pipeline/multistage_pipeline.hpp#L65) 消费，继续增加共享级数无法直接拉开这段距离。
 
 **改哪里**　先把两段 K=16 显式拆开，在 [single_register_buffer](single_register_buffer.md) 固定三级共享与一套 RA、RB。再只改片段预载和轮换，对比 [register_double_buffer](register_double_buffer.md)。这样可以排除更换主循环的影响。
 
@@ -12,7 +12,7 @@
 
 **实验回看**　单套版 6.65686 ms，短依赖 10.49%。换双套后短依赖降至 0.96%，耗时降到 6.21168 ms，配对节时 6.69%。不能把 6.51313 ms 到 6.21168 ms 的全部差值归给预载。
 
-**待验证**　缓存分支也值得保留。[带提示的 .cg](../../../../src/legacy/shared/pipeline/multistage_pipeline.hpp#L31) 下每个 LDGSTS 请求计 20 个扇区，[multistage_ca](../../../../src/legacy/shared/experiments/multistage_ca.hpp#L31) 为 16，耗时 6.38913 ms。两项开关一起变动，若要归因，需补同循环、无提示的 .cg 对照。预计收益小，置信度低。
+**待验证**　缓存分支也值得保留。[带提示的 .cg](../../../../src/legacy/shared/pipeline/multistage_pipeline.hpp#L38) 下每个 LDGSTS 请求计 20 个扇区，[multistage_ca](../../../../src/legacy/shared/experiments/multistage_ca.hpp#L38) 为 16，耗时 6.38913 ms。两项开关一起变动，若要归因，需补同循环、无提示的 .cg 对照。预计收益小，置信度低。
 
 ## 本版改动与证据
 
@@ -22,7 +22,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-[序言](../../../../src/legacy/shared/pipeline/multistage_pipeline.hpp#L66)先提交两块，用 wait_group 1 保证最早一块可读。稳态的写槽和读槽在三个位置轮转，[排空](../../../../src/legacy/shared/pipeline/multistage_pipeline.hpp#L76)用 wait_group 0 后算最后两块。
+[序言](../../../../src/legacy/shared/pipeline/multistage_pipeline.hpp#L73)先提交两块，用 wait_group 1 保证最早一块可读。稳态的写槽和读槽在三个位置轮转，[排空](../../../../src/legacy/shared/pipeline/multistage_pipeline.hpp#L83)用 wait_group 0 后算最后两块。
 
 共享内存 33 → 49.5 KiB，实测占用保持约 36%。总指令减少 46.27 M，短依赖从 10.38% 降到 8.21%。同样的级数变化在 .ca 分支也生效，6.5239 → 6.3891 ms。
 

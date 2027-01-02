@@ -4,11 +4,11 @@
 -// p08_pad_b | p07_ld_a | smem-padding | B 行宽从 128 增至 136
 +// xor_a | p08_pad_b | smem-swizzle | A 共享读写采用 XOR
 @@ -4 +4 @@
--// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a p08_pad_b.cu -lcublas -o bench && ./bench
-+// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a xor_a.cu -lcublas -o bench && ./bench
-@@ -33 +33 @@
+-// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a pad_b.cu -lcublas -o bench && ./bench
++// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a x.cu -lcublas -o bench && ./bench
+@@ -39 +39 @@
 -        const int physical = ak;
 +        const int physical = ak ^ ((ar & 4) << 1);
-@@ -55 +55 @@
+@@ -61 +61 @@
 -                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + c);
 +                uint32_t addr = __cvta_generic_to_shared(ap + r * 16 + (c ^ ((r & 4) << 1)));

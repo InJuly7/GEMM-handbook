@@ -4,9 +4,9 @@
 
 ## 建议的优化方向 · 先检验等待能否重叠，保留当前最快的稳定主线
 
-**本版指标**　barrier 占 87.55%，但 HGMMA 已达 98.54%。按指令看，[第二次 CTA 屏障](../../../src/legacy/standalone/group_m.cu#L126)占可定位样本的 37.8%。[第二组 finish](../../../src/legacy/standalone/group_m.cu#L124)排在 cp.async 等待之前，两次等待可能串行。大量样本也可能只是计算仍在进行。
+**本版指标**　barrier 占 87.55%，但 HGMMA 已达 98.54%。按指令看，[第二次 CTA 屏障](../../../src/legacy/standalone/group_m.cu#L120)占可定位样本的 37.8%。[第二组 finish](../../../src/legacy/standalone/group_m.cu#L118)排在 cp.async 等待之前，两次等待可能串行。大量样本也可能只是计算仍在进行。
 
-**改哪里**　在 [split_wait](../../../src/legacy/standalone/split_wait.cu#L124) 只把第二组 finish 移到下一块拷贝等待和 CTA 同步之后，仍在旧槽复用前等完。固定 M 分组、尾波与写回，先验证等待是否真的缩短。
+**改哪里**　在 [split_wait](../../../src/legacy/standalone/split_wait.cu#L118) 只把第二组 finish 移到下一块拷贝等待和 CTA 同步之后，仍在旧槽复用前等完。固定 M 分组、尾波与写回，先验证等待是否真的缩短。
 
 **验证标准**　若有重叠收益，HGMMA 应提高，且两组输入正逆序都要快过噪声。若热点仅从一条屏障转到另一条，保留原顺序。按当前峰值余量判断，潜力很小。
 
@@ -18,8 +18,8 @@
 
 | 直接父版 → 对照 | 为什么测、预期改变什么 | 实测与判断 |
 | --- | --- | --- |
-| split_wait → [permute_b](../../../src/legacy/standalone/permute_b.cu#L38) | 可发射 warp 从 0.262 降到 0.213。试改共享 B 列顺序与写回逆映射，检查发射能否回升。现有计数不能把下降归因于 B。 | 可发射 warp 为 0.209，HGMMA 98.53%。整数输入未加速，仅保留作原版布局对照。 |
-| permute_b → [warpgroup_store](../../../src/legacy/standalone/warpgroup_store.cu#L149) | barrier 达 89.18%，但写回处单个屏障的等待占比不足 0.1%。用 128 线程屏障和独立归约计数检验缩小同步范围是否值得。 | 寄存器 117 → 106，写扇区却从 2.097 M 增至 2.899 M，整核略慢。主要等待仍在内循环。 |
+| split_wait → [permute_b](../../../src/legacy/standalone/permute_b.cu#L32) | 可发射 warp 从 0.262 降到 0.213。试改共享 B 列顺序与写回逆映射，检查发射能否回升。现有计数不能把下降归因于 B。 | 可发射 warp 为 0.209，HGMMA 98.53%。整数输入未加速，仅保留作原版布局对照。 |
+| permute_b → [warpgroup_store](../../../src/legacy/standalone/warpgroup_store.cu#L143) | barrier 达 89.18%，但写回处单个屏障的等待占比不足 0.1%。用 128 线程屏障和独立归约计数检验缩小同步范围是否值得。 | 寄存器 117 → 106，写扇区却从 2.097 M 增至 2.899 M，整核略慢。主要等待仍在内循环。 |
 
 ## 本版改动与证据
 

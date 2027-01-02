@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../mma.cu#L17)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程按 16 B 向量搬运 A 和 B, 在共享内存中交换数据.
+**[执行分工](../mma.cu#L23)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程按 16 B 向量搬运 A 和 B, 在共享内存中交换数据.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,15 +41,15 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../mma.cu#L70)相对基线 [vector_b](../vector_b.cu) 的差分节选.
+[本版关键代码](../mma.cu#L76)相对基线 [vector_b](../vector_b.cu) 的差分节选.
 
 ```diff
 -    half2 acc[8][4] = {};
 +    uint32_t acc[4][4][2] = {};
 +                    ra[i][h] = *reinterpret_cast<const uint32_t *>(ap + r * 16 + c);
 +                    rb[j][h] = __half_as_ushort(bp[r * LDB + c]) | (uint32_t(__half_as_ushort(bp[(r + 1) * LDB + c])) << 16);
-+                    HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
 -                for (int j = 0; j < 4; ++j) acc[i][j] = __hfma2(a, b[j], acc[i][j]);
++                    HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
 +            int offset = (row + m + 16 * i) * N + col + wn + j * 8 + lane % 4 * 2;
 +            *reinterpret_cast<uint32_t *>(C + offset) = acc[i][j][0];
 +            *reinterpret_cast<uint32_t *>(C + offset + 8 * N) = acc[i][j][1];
@@ -75,7 +75,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 为组成 A 的 16x16 片段, 每个 lane 要计算四个地址并加载四份数据. warp 级片段加载可以直接得到指令需要的分布.
 
-**策略** 在[本版计算循环](../mma.cu#L55)让各 lane 提供行地址, 用 ldmatrix.x4 取代手动组装 A, B 保持原样. 共享内存布局不变, 因此冲突与短依赖可能仍在.
+**策略** 在[本版计算循环](../mma.cu#L61)让各 lane 提供行地址, 用 ldmatrix.x4 取代手动组装 A, B 保持原样. 共享内存布局不变, 因此冲突与短依赖可能仍在.
 
 基线 `mma` / A `ldmatrix_a`
 

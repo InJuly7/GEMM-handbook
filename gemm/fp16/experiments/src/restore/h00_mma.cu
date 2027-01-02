@@ -2,17 +2,10 @@
 // h00_mma | mainline=- | baseline=g04_unroll | direction=index-simplification | change=按 K 步进滚动 B 指针, 恢复原加载器
 // 思路来源: Humming 2c3631b (Apache-2.0), extracted dense specialization. Driver adapted from SM80 (GPL-3.0).
 // nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a h00_mma.cu -lcublas -o bench && ./bench
-// Standalone dense FP16 specialization. K32 stages, 16-byte vector copies.
+// Dense FP16 specialization. K32 stages, 16-byte vector copies.
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
-#include <cublas_v2.h>
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <vector>
 
 constexpr int BM = 128, BN = 128, WN = 32, Grid = 2048;
 constexpr int Stages = 3, Threads = 256, MathThreads = 256;
@@ -69,6 +62,11 @@ struct Accumulator {
     }
 };
 
+// 默认 M=4096, N=8192, K=8192. 输入 A[M,K], B[K,N], 输出 C[M,N], 均为行主序 FP16.
+// 计时前预排 B 为 packed[K/8,N,8] FP16. scale[N] 为 FP16 单位列系数, locks[65536] 为 int32 备用工作区.
+// block(256,1,1) = 8 warps, 每 CTA 128x128x32, grid(2048,1,1).
+// threadIdx.x / 32 为 warp 编号. 按 MxN 排成 2x4, 每 warp 计算 64x32, 每线程 64 个 FP16 累加值.
+// gemm_fp16_h00_mma<<<Grid, Threads, Smem>>>(a, packed, c, scale, locks);
 __global__ __launch_bounds__(Threads, 2)
 void gemm_fp16_h00_mma(const half *A, const half *B, half *C, const half *scale, int *locks) {
     extern __shared__ int4 smem[];
@@ -180,201 +178,7 @@ void gemm_fp16_h00_mma(const half *A, const half *B, half *C, const half *scale,
         sync_output();
     }
 }
-
-namespace {
-void check(cublasStatus_t status, int line) {
-    if (status != CUBLAS_STATUS_SUCCESS) {
-        fprintf(stderr, "cuBLAS line %d: status %d\n", line, int(status));
-        exit(EXIT_FAILURE);
-    }
-}
-#define CHECK(call) check((call), __LINE__)
-
-}  // namespace
-
-void reference_gemm(const half *a, const half *b, float *ref, int M, int N, int K) {
-    cublasHandle_t handle;
-    CHECK(cublasCreate(&handle));
-    // cuBLAS column-major view: C^T = B^T A^T.
-    const float alpha = 1, beta = 0;
-    CHECK(cublasGemmEx(handle,
-                       CUBLAS_OP_N,
-                       CUBLAS_OP_N,
-                       N,
-                       M,
-                       K,
-                       &alpha,
-                       b,
-                       CUDA_R_16F,
-                       N,
-                       a,
-                       CUDA_R_16F,
-                       K,
-                       &beta,
-                       ref,
-                       CUDA_R_32F,
-                       N,
-                       CUBLAS_COMPUTE_32F,
-                       CUBLAS_GEMM_DEFAULT));
-    CHECK(cublasDestroy(handle));
-}
-
-#undef CHECK
-
-void reference_gemm(const half *a, const half *b, float *ref, int M, int N, int K);
-
-namespace {
-constexpr int M = 4096, N = 8192, K = 8192;
-
-void check(cudaError_t status, int line) {
-    if (status != cudaSuccess) {
-        fprintf(stderr, "CUDA line %d: %s\n", line, cudaGetErrorString(status));
-        exit(EXIT_FAILURE);
-    }
-}
-#define CHECK(call) check((call), __LINE__)
-
-half *packed, *scale;
-int *locks;
-__global__ void pack_b(const half *src, half *dst) {
-    unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
-    int k = i / N, n = i % N;
-    dst[((k / 8) * N + n) * 8 + k % 8] = src[i];
-}
-void setup(half *a, half *b, half *c) {
-    CHECK(cudaMalloc(&packed, K * N * sizeof(half)));
-    CHECK(cudaMalloc(&scale, N * sizeof(half)));
-    std::vector<half> ones(N, __float2half(1.f));
-    CHECK(cudaMemcpy(scale, ones.data(), 2 * N, cudaMemcpyHostToDevice));
-    CHECK(cudaMalloc(&locks, 65536 * sizeof(int)));
-    CHECK(cudaMemset(locks, 0, 65536 * sizeof(int)));
-}
-void finish() {
-    CHECK(cudaFree(packed));
-    CHECK(cudaFree(scale));
-    CHECK(cudaFree(locks));
-}
-void launch(const half *a, const half *b, half *c) {
-    gemm_fp16_h00_mma<<<Grid, Threads, Smem>>>(a, packed, c, scale, locks);
-    CHECK(cudaGetLastError());
-}
-
-// Independent, reproducible inputs. The first case uses small integers to
-// check every result exactly. The second exercises FP16 accumulation error.
-__global__ void fill(half *dst, int size, uint32_t seed, bool exact) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= size) return;
-    uint32_t x = i ^ seed;
-    x = (x ^ (x >> 16)) * 0x7feb352du;
-    x = (x ^ (x >> 15)) * 0x846ca68bu;
-    x ^= x >> 16;
-    float value = exact ? ((x & 1) ? 1.f : -1.f) * (1 + ((x >> 1) & 1)) : float(x >> 8) * 0x1p-24f - 0.5f;
-    dst[i] = __float2half(value);
-}
-
-void init_inputs(half *a, half *b, bool exact) {
-    fill<<<M * K / 256, 256>>>(a, M * K, 0x12345678u, exact);
-    CHECK(cudaGetLastError());
-    fill<<<K * N / 256, 256>>>(b, K * N, 0x9abcdef0u, exact);
-    CHECK(cudaGetLastError());
-    pack_b<<<K * N / 256, 256>>>(b, packed);
-    CHECK(cudaGetLastError());
-}
-
-bool validate(half *a, half *b, half *c, float *ref, bool exact) {
-    std::vector<half> out(M * N);
-    std::vector<float> gold(M * N);
-    CHECK(cudaMemcpy(out.data(), c, M * N * sizeof(half), cudaMemcpyDeviceToHost));
-    CHECK(cudaMemcpy(gold.data(), ref, M * N * sizeof(float), cudaMemcpyDeviceToHost));
-    double err2 = 0, ref2 = 0, max_abs = 0;
-    int nonfinite = 0;
-    for (int i = 0; i < M * N; ++i) {
-        double r = gold[i], diff = __half2float(out[i]) - r;
-        if (!std::isfinite(diff)) {
-            ++nonfinite;
-            continue;
-        }
-        err2 += diff * diff;
-        ref2 += r * r;
-        max_abs = std::max(max_abs, std::abs(diff));
-    }
-    double rel = std::sqrt(err2 / ref2);
-    bool ok = nonfinite == 0 && rel <= (exact ? 0.0 : 0.02);
-    printf("%s count=%d nonfinite=%d max_abs=%.8g rel_L2=%.8g %s\n",
-           exact ? "integer" : "uniform",
-           M * N,
-           nonfinite,
-           max_abs,
-           rel,
-           ok ? "PASS" : "FAIL");
-    std::vector<int> counters(65536);
-    CHECK(cudaMemcpy(counters.data(), locks, counters.size() * sizeof(int), cudaMemcpyDeviceToHost));
-    return ok && std::all_of(counters.begin(), counters.end(), [](int v) { return v == 0; });
-}
-
-void benchmark(const half *a, const half *b, half *c) {
-    constexpr int warmup = 5, runs = 7, batch = 3;
-    cudaEvent_t events[runs + 1];
-    for (auto &e : events) CHECK(cudaEventCreate(&e));
-    for (int i = 0; i < warmup; ++i) launch(a, b, c);
-    CHECK(cudaEventRecord(events[0]));
-    for (int i = 0; i < runs; ++i) {
-        for (int j = 0; j < batch; ++j) launch(a, b, c);
-        CHECK(cudaEventRecord(events[i + 1]));
-    }
-    CHECK(cudaEventSynchronize(events[runs]));
-    std::vector<float> ms(runs);
-    printf("warmup=%d runs=%d batch=%d samples_ms:", warmup, runs, batch);
-    for (int i = 0; i < runs; ++i) {
-        CHECK(cudaEventElapsedTime(&ms[i], events[i], events[i + 1]));
-        ms[i] /= batch;
-        printf(" %.6f", ms[i]);
-    }
-    std::sort(ms.begin(), ms.end());
-    const double median = ms[runs / 2];
-    printf("\nmin_ms=%.6f median_ms=%.6f max_ms=%.6f median_TFLOP/s=%.3f\n", ms.front(), median, ms.back(), 2.0 * M * N * K / (median * 1e9));
-    for (auto e : events) CHECK(cudaEventDestroy(e));
-}
-}  // namespace
-
-int main(int argc, char **argv) {
-    cudaDeviceProp prop{};
-    CHECK(cudaGetDeviceProperties(&prop, 0));
-    printf("%s sm_%d%d M=%d N=%d K=%d FP16 inputs/acc/output stages=%d smem=%d\n", prop.name, prop.major, prop.minor, M, N, K, Stages, Smem);
-    CHECK(cudaFuncSetAttribute(gemm_fp16_h00_mma, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
-    half *a, *b, *c;
-    float *ref;
-    CHECK(cudaMalloc(&a, M * K * sizeof(half)));
-    CHECK(cudaMalloc(&b, K * N * sizeof(half)));
-    CHECK(cudaMalloc(&c, M * N * sizeof(half)));
-    setup(a, b, c);
-    if (argc == 2 && !strcmp(argv[1], "--profile")) {
-        init_inputs(a, b, false);
-        for (int i = 0; i < 6; ++i) launch(a, b, c);
-        CHECK(cudaDeviceSynchronize());
-        finish();
-        CHECK(cudaFree(c));
-        CHECK(cudaFree(b));
-        CHECK(cudaFree(a));
-        return EXIT_SUCCESS;
-    }
-    CHECK(cudaMalloc(&ref, M * N * sizeof(float)));
-    bool ok = true;
-    for (bool exact : {true, false}) {
-        init_inputs(a, b, exact);
-        CHECK(cudaMemset(c, 0xff, M * N * sizeof(half)));
-        launch(a, b, c);
-        reference_gemm(a, b, ref, M, N, K);
-        ok &= validate(a, b, c, ref, exact);
-        if (ok) {
-            benchmark(a, b, c);
-            ok &= validate(a, b, c, ref, exact);
-        }
-    }
-    CHECK(cudaFree(ref));
-    finish();
-    CHECK(cudaFree(c));
-    CHECK(cudaFree(b));
-    CHECK(cudaFree(a));
-    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
-}
+#define FP16_KERNEL gemm_fp16_h00_mma
+#define FP16_FLAT_B
+#define FP16_PACKED_ARGS a, packed, c, scale, locks
+#include "../../../benchmark.hpp"

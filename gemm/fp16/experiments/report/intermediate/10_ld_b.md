@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../../src/intermediate/10_ld_b.cu#L20)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程搬两组 A/B 向量, 随后用 ldmatrix.x4 取 A, 用 ldmatrix.x2.trans 取 B.
+**[执行分工](../../src/intermediate/10_ld_b.cu#L26)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程搬两组 A/B 向量, 随后用 ldmatrix.x4 取 A, 用 ldmatrix.x2.trans 取 B.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,10 +41,10 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/10_ld_b.cu#L61)相对基线 [pad_b](../../../mainline/pad_b.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/10_ld_b.cu#L67)相对基线 [pad_b](../../../mainline/pad_b.cu) 的差分节选.
 
 ```diff
-@@ -60,5 +60,2 @@
+@@ -66,5 +66,2 @@
 -                for (int h = 0; h < 2; ++h) {
 -                    int r = (lane % 4) * 2 + h * 8, c = wn + 8 * j + lane / 4;
 -                    rb[j][h] = __half_as_ushort(bp[r * LDB + c]) | (uint32_t(__half_as_ushort(bp[(r + 1) * LDB + c])) << 16);
@@ -73,7 +73,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** ldmatrix.x4 会让多个 lane 同时提供行地址. 相隔 4 行的同一半行可能竞争相同 bank, 单看总冲突数还不能确认全来自 A.
 
-**策略** 在[本版计算循环](../../src/intermediate/10_ld_b.cu#L34)根据行号第 2 位交换 A 的两个 16 B 半行, 写入与读出使用相同 XOR. 多出地址计算, 需要检查写冲突.
+**策略** 在[本版计算循环](../../src/intermediate/10_ld_b.cu#L40)根据行号第 2 位交换 A 的两个 16 B 半行, 写入与读出使用相同 XOR. 多出地址计算, 需要检查写冲突.
 
 基线 `10_ld_b` / A `11_xor_a`
 

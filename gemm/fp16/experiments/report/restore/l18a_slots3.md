@@ -2,7 +2,7 @@
 
 **扩大到三级环形缓冲，保持 wait_group 0**
 
-[路线表](README.md) · [本版代码](../../src/restore/l18a_slots3.cu#L30) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L230) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l18a_slots3.cu#L36) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L230) · [测试口径](../../../README.md)
 
 **稳定加速**　随机输入 6.5144 ms，84.39 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　长依赖 PC % 为 0.934，屏障 PC % 为 17.216。同批参照 [l_ref](l_ref.md) 分别为 0.149 和 7.317。
 
-**改哪里**　[只改这一项](../../src/restore/l19_ring3.cu#L81)。稳态保留一个未完成组，尾段必须 wait_group 0 防止读取未就绪数据。
+**改哪里**　[只改这一项](../../src/restore/l19_ring3.cu#L87)。稳态保留一个未完成组，尾段必须 wait_group 0 防止读取未就绪数据。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -59,7 +59,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `l18a_slots3.cu:72` 占 303952/433629 个 PC 样本，其中 `math_pipe_throttle` 有 240474 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `l18a_slots3.cu:72` 占 303952/433629 个 PC 样本，其中 `math_pipe_throttle` 有 240474 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HMMA ×96、LDGDEPBAR ×3、LDGSTS ×12、LDSM ×48、STG ×32。下表来自动态计数器。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l18a_slots3.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l18a_slots3.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `a3a7d21ab16a4e502775535ba87a841fcbefda29dacc356086b8d6ca8ef65c9d`。
+源码 SHA-256 为 `69db569fb17ebb95c048c69b28c5e2b34b64f6d7b6b2ecc1a4e68b193abc7f08`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `03b3465343227312272938b606da12120b01a0a5ab0349a71f90ff36cca0a34f`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `03b3465343227312272938b606da12120b01a0a5ab0349a71f90ff36cca0a34f`。

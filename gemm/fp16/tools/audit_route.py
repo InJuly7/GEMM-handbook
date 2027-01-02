@@ -40,9 +40,9 @@ def verify_route(catalog=False):
             if any(k not in text for k in required) or "pack_b(" in text:
                 raise ValueError(f"{n}: expected native SS path")
             current.update(("panel-b", "wgmma-ss"))
-            if "tile += gridDim.x" in text and "dim3 grid(312);" in text:
+            if "tile += gridDim.x" in text and "#define FP16_RESIDENT 312" in text:
                 current.add("persistent")
-            if "constexpr int Grid = 312, Full = Grid * 6;" in text and "ARRIVE_LAST(old, counts" in text:
+            if "constexpr int Grid = 312, Full = Grid * 6;" in text and "ARRIVE_LAST(old, counts" in text and "#define FP16_TAIL" in text:
                 current.update(("persistent", "work"))
             if "__launch_bounds__(256, 4)" in text:
                 current.add("limit")

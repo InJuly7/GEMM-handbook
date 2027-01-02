@@ -6,7 +6,7 @@
 
 **本版指标**　B 已错开，读波前仍为 335.55 M，高于约 201.33 M 的无冲突估算。A 每行 16 个 half，隔 4 行正好跨 128 B，同一半行会回到相同的 bank 组。这个映射值得单独验证。
 
-**改哪里**　在 [A 写入](../../../../src/legacy/shared/tensor_core/smem_padding.hpp#L24)与 [A 的 x4 读取](../../../../src/legacy/shared/tensor_core/smem_padding.hpp#L45)同时对列号异或 `(row & 4) << 1`。每 4 行交换两个 16 B 半行，保持 B 行宽 136 和共享容量不变。
+**改哪里**　在 [A 写入](../../../../src/legacy/shared/tensor_core/smem_padding.hpp#L31)与 [A 的 x4 读取](../../../../src/legacy/shared/tensor_core/smem_padding.hpp#L52)同时对列号异或 `(row & 4) << 1`。每 4 行交换两个 16 B 半行，保持 B 行宽 136 和共享容量不变。
 
 **验证标准**　目标是波前接近 201.33 M，冲突接近 0，short_scoreboard 低于 2.43%。若 XOR 引入的地址指令抵消收益，就保留 padding。预计收益小于上一步。
 
@@ -20,7 +20,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-[共享 B 行宽](../../../../src/legacy/shared/tensor_core/smem_padding.hpp#L20)由 128 改为 136 个 half，行距从 256 B 变成 272 B，相邻行起点错开 4 个 32 位 bank。[转置加载](../../../../src/legacy/shared/tensor_core/smem_padding.hpp#L50)与写入共用 LDB，全局 B 保持紧排。
+[共享 B 行宽](../../../../src/legacy/shared/tensor_core/smem_padding.hpp#L27)由 128 改为 136 个 half，行距从 256 B 变成 272 B，相邻行起点错开 4 个 32 位 bank。[转置加载](../../../../src/legacy/shared/tensor_core/smem_padding.hpp#L57)与写入共用 LDB，全局 B 保持紧排。
 
 LDSM 数和寄存器数不变，读波前从 805.33 M 降至 335.55 M。short_scoreboard 从 12.79% 降至 2.43%，mio_throttle 从 26.52% 降至 8.86%。
 

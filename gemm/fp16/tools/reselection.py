@@ -1,6 +1,7 @@
 """Recompute the post-next_a search from pinned, per-launch evidence."""
 from hashlib import sha256
 import json
+import driver
 from os.path import relpath
 from pathlib import Path
 
@@ -40,7 +41,10 @@ def capture(n, batch=None):
     c = Capture.__new__(Capture)
     c.name = n
     c.src = Path(row["file"])
-    if sha256(c.src.read_bytes()).hexdigest() != row.get("patch", row["source"]):
+    driver.require_archive(c.src, row.get("patch", row["source"]))
+    binding = driver.verified(c.src)
+    if (binding.get("old_source", binding["before"]) != row["source"]
+            or binding.get("sass") != row["sass"]):
         raise ValueError(f"{n}: changed source or patch")
     if n in MAINLINE and c.src != MAINLINE[n]:
         raise ValueError(f"{n}: wrong route source")
@@ -241,7 +245,7 @@ def render(n):
     save(RECORDS / f"{n}.md", [f"# {n} / 重选实测", "", f"[报告]({relpath(PAGES[n], RECORDS)}) / "
          f"[源码]({relpath(c.src, RECORDS)}) / [双序批均值与计数](../reselection/measurements.json)", "",
          f"NCU `{r['profile']}/{n}.ncu-rep`, KDA 118/123. `{c.peak_key}` 为 {c.ops:g} FLOP/SM/周期.", "",
-         f"源码 SHA-256 `{r['source']}`, 目标指令 SHA-256 `{r['sass']}`. {r['static']}.", "", *e.evidence(),
+         f"当前 .cu SHA-256 `{driver.digest(c.src)}`, 提取前源码 SHA-256 `{r['source']}`, 目标指令 SHA-256 `{r['sass']}`. {r['static']}.", "", *e.evidence(),
          "[初测与复测方法、所有候选及消融](../reselection/README.md)"])
 
 
@@ -258,7 +262,7 @@ def write_evidence():
              "日志在 `codex-output/fp16-next-a-review-q54vFHLa/reselect/out/`. "
              "逐一核对每版所有批次的目标 SASS 编码一致. stream_64 在 endpoint 前只修正第二行策略名和注释. "
              "NCU 与计时分开, 原始记录在 `codex-output/fp16-reselect-YOrTcAwz/raw/<批次>/`. "
-             "补丁为零行上下文统一差分 (n=0). 在仓库根目录执行 `patch -p0 -o $OUT/panel_b.cu < gemm/fp16/experiments/report/reselection/patches/panel_b.patch` 可还原对照, 编译命令见源码头.", "",
+             "补丁为零行上下文统一差分 (n=0). 从仓库根目录执行 `python3 gemm/fp16/tools/materialize.py panel_b \"$OUT\"` 可同时还原源码和相对路径下的公共头.", "",
              "## 预排分支去向", "",
              "五版移入 [intermediate](../intermediate/README.md). 旧配对只解释各自分支. "
              "即使不计 B 预排成本, mma_prepacked 仍回退. consumer_unroll 对 next_a 在 single 刚过线, "

@@ -4,9 +4,9 @@
 
 ## 建议的优化方向 · 分别验证 MMA 遍历、CTA 复用和写回
 
-**本版指标**　长依赖 0.19%，短依赖 0.96%，math_pipe_throttle 占 84.33%，HMMA 已达 92.32%。先检查 [相邻 MMA 的操作数顺序](../../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L202)。另有两个独立线索，DRAM 仍读 3.622 GB，[C 写回](../../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L381)使用 4.190 M 扇区，约为紧排下限的两倍。
+**本版指标**　长依赖 0.19%，短依赖 0.96%，math_pipe_throttle 占 84.33%，HMMA 已达 92.32%。先检查 [相邻 MMA 的操作数顺序](../../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L209)。另有两个独立线索，DRAM 仍读 3.622 GB，[C 写回](../../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L388)使用 4.190 M 扇区，约为紧排下限的两倍。
 
-**改哪里**　先在 [warp_swizzle](../../../../src/legacy/shared/experiments/warp_swizzle.hpp#L202) 让奇数行反向，上一行最后一列和下一行第一列用同一 B 片段。然后固定遍历顺序，分别改 CTA 映射和写回。避免一次性打开原版全部开关。
+**改哪里**　先在 [warp_swizzle](../../../../src/legacy/shared/experiments/warp_swizzle.hpp#L209) 让奇数行反向，上一行最后一列和下一行第一列用同一 B 片段。然后固定遍历顺序，分别改 CTA 映射和写回。避免一次性打开原版全部开关。
 
 **验证标准**　蛇形遍历若改善发射，应在 LDSM 数不变时提高 HMMA。列分条应提高 L2 命中并少读 DRAM。写回应减少扇区或写指令开销。计算吞吐已高，预计单项收益小。
 
@@ -16,12 +16,12 @@
 
 | 直接父版 → 对照 | 为什么测、预期改变什么 | 实测与判断 |
 | --- | --- | --- |
-| warp_swizzle → [block_swizzle](../../../../src/legacy/shared/experiments/block_swizzle.hpp#L30) | L2 命中 69.90%，DRAM 读 3.619 GB。按 2048 列分条，缩短 B 重用距离。 | L2 达 87.27%，DRAM 降到 1.295 GB，HMMA 却从 92.54% 降至 92.32%，未加速。 |
-| block_swizzle → [collective_store](../../../../src/legacy/shared/experiments/collective_store.hpp#L384) | 写扇区 4.197 M，约为紧排下限两倍。四个 lane 汇聚写 16 B，查扇区能否下降。 | 写扇区仍为 4.199 M，整核节时约 0.22%。计时通过，减少扇区的假设未获支持。 |
-| warp_swizzle → [warp_collective_store](../../../../src/legacy/shared/experiments/warp_collective_store.hpp#L384) | 未分条也有 4.203 M 写扇区。直接做同样的聚合写回，检验收益是否依赖父版。 | 扇区仍有 4.191 M，耗时 6.19383 → 6.20356 ms，收益没有复现。 |
-| collective_store → [register_reuse](../../../../src/legacy/shared/experiments/register_reuse.hpp#L386) | 聚合写回让寄存器从 93 增至 96。复用已失效的 RA，检查分配量能否回落。 | 仍为 96，未稳定加速。与原版 SASS 相同，保留作还原验证。 |
-| warp_swizzle → [warp_no_prefetch_hint](../../../../src/legacy/shared/experiments/warp_no_prefetch_hint.hpp#L83) | LDGSTS 每请求计 20 个扇区，长依赖仅 0.18%。去掉提示，查额外流量是否减少。 | 仍为 20，DRAM 仍读 3.619 GB，未稳定加速。 |
-| warp_no_prefetch_hint → [warp_async_ca](../../../../src/legacy/shared/experiments/warp_async_ca.hpp#L83) | 去提示后仍计 20 扇区/请求。换回 .ca，检验能否接近 16，并改善 HMMA。 | 降到 16，HMMA 却从 92.52% 降至 92.29%，未稳定加速。 |
+| warp_swizzle → [block_swizzle](../../../../src/legacy/shared/experiments/block_swizzle.hpp#L37) | L2 命中 69.90%，DRAM 读 3.619 GB。按 2048 列分条，缩短 B 重用距离。 | L2 达 87.27%，DRAM 降到 1.295 GB，HMMA 却从 92.54% 降至 92.32%，未加速。 |
+| block_swizzle → [collective_store](../../../../src/legacy/shared/experiments/collective_store.hpp#L391) | 写扇区 4.197 M，约为紧排下限两倍。四个 lane 汇聚写 16 B，查扇区能否下降。 | 写扇区仍为 4.199 M，整核节时约 0.22%。计时通过，减少扇区的假设未获支持。 |
+| warp_swizzle → [warp_collective_store](../../../../src/legacy/shared/experiments/warp_collective_store.hpp#L391) | 未分条也有 4.203 M 写扇区。直接做同样的聚合写回，检验收益是否依赖父版。 | 扇区仍有 4.191 M，耗时 6.19383 → 6.20356 ms，收益没有复现。 |
+| collective_store → [register_reuse](../../../../src/legacy/shared/experiments/register_reuse.hpp#L393) | 聚合写回让寄存器从 93 增至 96。复用已失效的 RA，检查分配量能否回落。 | 仍为 96，未稳定加速。与原版 SASS 相同，保留作还原验证。 |
+| warp_swizzle → [warp_no_prefetch_hint](../../../../src/legacy/shared/experiments/warp_no_prefetch_hint.hpp#L90) | LDGSTS 每请求计 20 个扇区，长依赖仅 0.18%。去掉提示，查额外流量是否减少。 | 仍为 20，DRAM 仍读 3.619 GB，未稳定加速。 |
+| warp_no_prefetch_hint → [warp_async_ca](../../../../src/legacy/shared/experiments/warp_async_ca.hpp#L90) | 去提示后仍计 20 扇区/请求。换回 .ca，检验能否接近 16，并改善 HMMA。 | 降到 16，HMMA 却从 92.52% 降至 92.29%，未稳定加速。 |
 
 ## 本版改动与证据
 
@@ -31,7 +31,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-[两套 RA、RB](../../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L105)先预装第一片。[装下一片](../../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L182)时保留当前操作数，[计算](../../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L203)消费另一套，随后异或索引。三级共享仍负责跨 tile 搬运，两层缓冲解决不同的等待。
+[两套 RA、RB](../../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L112)先预装第一片。[装下一片](../../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L189)时保留当前操作数，[计算](../../../../src/legacy/shared/pipeline/register_double_buffer.hpp#L210)消费另一套，随后异或索引。三级共享仍负责跨 tile 搬运，两层缓冲解决不同的等待。
 
 寄存器从 76 增到 93，占用从 36.37% 降到 24.51%。短依赖 10.49% → 0.96%，barrier 15.45% → 2.00%，HMMA 86.14% → 92.32%。下一页是原版，分支才隔离了中间变化。
 

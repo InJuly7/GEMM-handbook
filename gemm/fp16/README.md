@@ -46,7 +46,7 @@ H20-3e，78 SM。M、N、K 顺序固定。表中时间是正序与逆序共 14 �
 
 ### LeetCUDA 原版还原实验
 
-锁定 [8cf84d6 的 swizzle 模板](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L174-L595)，[原始实例](experiments/src/restore/l_ref.cu#L484) 为 NN，CTA 128×128×32，2×4 warp，每 warp 64×32，三段动态共享，A/B padding 为 0/8。原版与还原版都有 50,688 B 动态共享和 16,777,216 条绕过 L1 的 LDGSTS 动态指令。两者代码组织、寄存器分配与指令调度有差异。
+锁定 [8cf84d6 的 swizzle 模板](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L174-L595)，[原始实例](experiments/src/restore/l_ref.cu#L490) 为 NN，CTA 128×128×32，2×4 warp，每 warp 64×32，三段动态共享，A/B padding 为 0/8。原版与还原版都有 50,688 B 动态共享和 16,777,216 条绕过 L1 的 LDGSTS 动态指令。两者代码组织、寄存器分配与指令调度有差异。
 
 | 上游实际执行的路径 | 独立实验 |
 |---|---|
@@ -60,7 +60,7 @@ H20-3e，78 SM。M、N、K 顺序固定。表中时间是正序与逆序共 14 �
 
 这里列的是[实验目录](experiments/src/restore/)的覆盖关系。性能主线未继承此处的 TMA、专职搬运组和其他已分流项。
 
-锁定 [2c3631b](https://github.com/vllm-project/humming/tree/2c3631b780f7ae76fccf8f615a392963a483c0dc)。**上游 Python 入口限制 B 至多 8 位**。[此前的 JIT 对照](experiments/report/legacy/dispatch/README.md) 在实验副本放开 A/B 同为 FP16 的断言并加入行号信息，随机 3.9434 ms。它是另一批次的分发参照，未参与本轮配对判定。现在用独立 CUDA 原语和 LeetCUDA 风格 PTX 宏实现相应路径. 每份源码含 main、参考、校验和计时, 无需 Humming 头文件或 Python JIT.
+锁定 [2c3631b](https://github.com/vllm-project/humming/tree/2c3631b780f7ae76fccf8f615a392963a483c0dc)。**上游 Python 入口限制 B 至多 8 位**。[此前的 JIT 对照](experiments/report/legacy/dispatch/README.md) 在实验副本放开 A/B 同为 FP16 的断言并加入行号信息，随机 3.9434 ms。它是另一批次的分发参照，未参与本轮配对判定。现在用独立 CUDA 原语和 LeetCUDA 风格 PTX 宏实现相应路径. 每份源码通过公共头引入 main、参考、校验和计时, 无需 Humming 头文件或 Python JIT.
 
 [默认还原终点](experiments/src/restore/h12_stream.cu)按该 JIT 特化的实际路径实现. 固定 dense、FP16 累加、无 bias、单位通道尺度、每块 K32。上游的稀疏、MoE、量化、UMMA、FP8 K 批处理及多播分支在此配置未启用。只覆盖该特化，不推断任意尺寸或其他 GPU。
 
@@ -74,7 +74,19 @@ H20-3e，78 SM。M、N、K 顺序固定。表中时间是正序与逆序共 14 �
 
 ## 复测
 
-**只测一个单文件** 复制到空目录, 按文件头运行 nvcc 命令即可. 参见[编译示例和采样批次](experiments/report/standalone/README.md).
+**只测一个 kernel** 进入源码所在目录按文件头编译. 122 个程序共用 [benchmark.hpp](benchmark.hpp) 做初始化、cuBLAS 参考、校验与计时. 预排 B 的版本另用 [packed.hpp](packed.hpp). 每份源码在 GEMM 上方标明输入输出、线程分工和实际启动参数.
+
+需要单独拷出时, 在仓库根目录执行以下命令. 将 `grid_312.cu` 的路径换成任一常规源码, 或直接给出[消融补丁](experiments/report/steps/README.md)名 (如 `panel_b`). 工具保留相对路径并打印输出文件名.
+
+```bash
+export OUT="$(mktemp -d codex-output/fp16-one-XXXXXXXX)"
+src=$(python3 -B gemm/fp16/tools/materialize.py gemm/fp16/mainline/grid_312.cu "$OUT")
+nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a "$src" -lcublas -lcuda -o "$OUT/bench"
+"$OUT/bench"
+"$OUT/bench" --profile
+```
+
+常规计时与 `--profile` 分开执行. 后者对随机输入启动 6 次 GEMM, 便于 NCU 跳过前 5 次. 换输入时可给 nvcc 加 `-DFP16_SEED_A=0x51ab03f7u -DFP16_SEED_B=0xc26ed941u`. 保持同批所有候选的种子一致. 旧协作式启动见 [legacy](experiments/report/legacy/standalone/README.md).
 
 在仓库根目录使用 CUDA 12.8、cuBLAS、CUDA Driver API 和支持 sm_90a 的 GPU。测量环境为 nvcc 12.8.93、驱动 580.105.08、NCU 2025.1.1。执行以下命令只跑 16 个保留版本的正确性和计时。
 
@@ -110,7 +122,7 @@ python3 -B gemm/fp16/tools/report.py --track mainline --out "$OUT"
 
 上述命令按现行基线写 `$OUT/report/mainline.md`. 可加 `--page async_a` 单列该版. 源码头保留原始测量 ID 和直接基线, 当前路径和顺序以[主线表](mainline/README.md)为准.
 
-**按历史分组运行 116 版** `all` 依次测 leet, humming, leet_experiments 和 experiments, 写 `$OUT/report/all.md`. 与主线有 11 版重合. 两组命令合计覆盖 121 版. 另有归档 [wgmma_wide](experiments/src/intermediate/wgmma_wide.cu) 独立采集, 在空目录按源码头命令编译运行, 详见[重选证据](experiments/report/reselection/README.md).
+**按历史分组运行 116 版** `all` 依次测 leet, humming, leet_experiments 和 experiments, 写 `$OUT/report/all.md`. 与主线有 11 版重合. 两组命令合计覆盖 121 版. 另有归档 [wgmma_wide](experiments/src/intermediate/wgmma_wide.cu) 独立采集, 在源码目录按文件头命令编译运行, 详见[重选证据](experiments/report/reselection/README.md).
 
 ```bash
 export OUT="codex-output/fp16-history-$(date +%s)"
@@ -118,6 +130,8 @@ bash gemm/fp16/tools/run.sh all
 bash gemm/fp16/tools/analyze.sh all
 python3 -B gemm/fp16/tools/report.py --out "$OUT"
 ```
+
+**如何核对历史数据** [迁移清单](tools/driver_manifest.json)记录提取前后的源码、公共头、补丁和 GEMM 指令指纹. 报告保留原批次的计时和 NCU 数据, 采样热点行号对应当时的源文件. 新采集的 `source.sha` 同时记录源码及依赖头, 旧二进制需重新构建.
 
 **历史复算** [失败实验的同卡样本](experiments/report/mainline/transition.json)单独保存, 与旧批次分开复算. 在仓库根目录使用完整的 `codex-output/fp16` 归档和[分步采集](experiments/report/steps/measurements.json), Humming 当前实现改用[单文件快照](experiments/report/standalone/measurements.json). [配对记录](experiments/report/mainline/README.md)保留批次, 计时与现行门槛判定. 下面的命令依次重建单页和对应记录, 路线, 原始顺序与配对索引, 或全部归档报告. 生成前核对原始计时与 KDA 数据签名. 现行主线仅 thread_tile_4x8 起算. [重选快照](experiments/report/reselection/measurements.json)保存新增实测. `--page 12` 只重建归档中间版及对应记录.
 

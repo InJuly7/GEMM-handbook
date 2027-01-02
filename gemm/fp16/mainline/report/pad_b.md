@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../pad_b.cu#L19)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程各搬两份 A 和 B 的 16 B 向量. A 用矩阵加载, B 按新行距手动组装.
+**[执行分工](../pad_b.cu#L25)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程各搬两份 A 和 B 的 16 B 向量. A 用矩阵加载, B 按新行距手动组装.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,15 +41,15 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../pad_b.cu#L29)相对基线 [ldmatrix_a](../ldmatrix_a.cu) 的差分节选.
+[本版关键代码](../pad_b.cu#L35)相对基线 [ldmatrix_a](../ldmatrix_a.cu) 的差分节选.
 
 ```diff
-@@ -29 +29 @@
+@@ -35 +35 @@
 -    constexpr int LDB = 128;
 +    constexpr int LDB = 136;
-@@ -94 +94 @@
--constexpr int Smem = Stages * TileK * (BM + BN + 0) * sizeof(half);
-+constexpr int Smem = Stages * TileK * (BM + BN + 8) * sizeof(half);
+@@ -100 +100 @@
+-constexpr int BPad = 0;
++constexpr int BPad = 8;
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |

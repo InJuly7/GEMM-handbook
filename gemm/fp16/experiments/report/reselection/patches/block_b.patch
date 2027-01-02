@@ -3,25 +3,25 @@
 @@ -2,3 +2,3 @@
 -// p15_next_a | p14_pingpong | software-prefetch | 下一轮开始前先取 A 首片段
 -// LeetCUDA 8cf84d6 · hgemm_mma_stage_swizzle.cu · SM90a · CUDA 12.8
--// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a p15_next_a.cu -lcublas -o bench && ./bench
+-// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a next_a.cu -lcublas -o bench && ./bench
 +// block_b | mainline=16_next_a | baseline=p15_next_a | direction=layout-transform | change=B 改为 8x8 交错块
 +// 思路来源: LeetCUDA 8cf84d6, FP16 sm_90a.
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a block_b.cu -lcublas -o bench && ./bench
-@@ -33 +33,4 @@
+@@ -39 +39,4 @@
 -    constexpr int LDB = 136;
 +    // B is stored in 8x8 blocks, without a swizzle.
 +    auto offset_b = [](int k, int n) {
 +        return (k / 8) * 1024 + (n / 8) * 64 + (k % 8) * 8;
 +    };
-@@ -41 +44 @@
+@@ -47 +50 @@
 -            half *bd = sb + (p * STAGES * 16 + stage * 16 + bk) * LDB + bn;
 +            half *bd = sb + (p * STAGES + stage) * 2048 + offset_b(bk, bn);
-@@ -62 +65 @@
+@@ -68 +71 @@
 -        const half *bp = sb + (p * STAGES + stage) * 16 * LDB;
 +        const half *bp = sb + (p * STAGES + stage) * 2048;
-@@ -66 +69 @@
+@@ -72 +75 @@
 -            uint32_t addr = __cvta_generic_to_shared(bp + (lane % 16) * LDB + wn + j * 8);
 +            uint32_t addr = __cvta_generic_to_shared(bp + offset_b(lane % 16, wn + j * 8));
-@@ -121 +124 @@
--constexpr int Smem = Stages * TileK * (BM + BN + 8) * sizeof(half);
-+constexpr int Smem = Stages * TileK * (BM + BN) * sizeof(half);
+@@ -127 +130 @@
+-constexpr int BPad = 8;
++constexpr int BPad = 0;

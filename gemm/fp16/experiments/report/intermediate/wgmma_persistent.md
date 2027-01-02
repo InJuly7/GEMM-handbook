@@ -22,14 +22,14 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
-**[执行分工](../../src/intermediate/wgmma_persistent.cu#L79)** 156 个常驻 CTA 处理 2048 个输出块, 每个负责 13 或 14 块. 128 个线程搬运和计算. 每 K32 每线程搬 2 个 A 和 8 个 B 的 16 B 向量, 每线程累加 128 个 FP16 元素. 4 个 warp 组成一个 warpgroup, 用共享内存描述符共同发射. 每 K32 沿 N 切 4 段, 沿 K 做 2 步, 共 8 条 WGMMA.
+**[执行分工](../../src/intermediate/wgmma_persistent.cu#L77)** 156 个常驻 CTA 处理 2048 个输出块, 每个负责 13 或 14 块. 128 个线程搬运和计算. 每 K32 每线程搬 2 个 A 和 8 个 B 的 16 B 向量, 每线程累加 128 个 FP16 元素. 4 个 warp 组成一个 warpgroup, 用共享内存描述符共同发射. 每 K32 沿 N 切 4 段, 沿 K 做 2 步, 共 8 条 WGMMA.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
 | Grid / Block | 156x1x1 / 128x1x1 | 寄存器/线程 | 163 |
 | CTA Tile | 64x256x32 | SMEM/CTA | 93 KiB, 另有驱动保留 1 KiB |
-| [源码 Warp Tile](../../src/intermediate/wgmma_persistent.cu#L17) | 64x64x32 | 实测 Occupancy | 12.428% |
-| [单条 WGMMA](../../src/intermediate/wgmma_persistent.cu#L38) | 64x64x16 | Warpgroup Tile | 64x256x32 |
+| [源码 Warp Tile](../../src/intermediate/wgmma_persistent.cu#L10) | 64x64x32 | 实测 Occupancy | 12.428% |
+| [单条 WGMMA](../../src/intermediate/wgmma_persistent.cu#L31) | 64x64x16 | Warpgroup Tile | 64x256x32 |
 | Pipeline Stages | 3 | 计算路径 | HGMMA FP16 |
 
 耗时取正逆序共 14 个批均值的合并中位数. 节时 G 为两序各自按中位数计算的节时率均值. 耗时占比为 1 - G, 加速比为 1 / (1 - G).
@@ -46,10 +46,10 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/wgmma_persistent.cu#L17)相对基线 [wgmma_wide](../../src/intermediate/wgmma_wide.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/wgmma_persistent.cu#L10)相对基线 [wgmma_wide](../../src/intermediate/wgmma_wide.cu) 的差分节选.
 
 ```diff
-@@ -17 +17 @@
+@@ -10 +10 @@
 -constexpr int BM = 64, BN = 256, WN = 64, Grid = 2048;
 +constexpr int BM = 64, BN = 256, WN = 64, Grid = 156;
 ```
@@ -72,7 +72,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 13 轮整块任务后还有 20 块, 只有约八分之一的 CTA 继续算. 可以沿 K 拆分这些块, 让空闲 CTA 分担.
 
-**策略** 对照[本版代码](../../src/intermediate/wgmma_persistent.cu#L84), 只对尾部切 K, 写出首段后用 half2 原子累加其他部分和, 完成后复位锁. 代价是归约流量和求和顺序变化.
+**策略** 对照[本版代码](../../src/intermediate/wgmma_persistent.cu#L82), 只对尾部切 K, 写出首段后用 half2 原子累加其他部分和, 完成后复位锁. 代价是归约流量和求和顺序变化.
 
 基线 `wgmma_persistent` / A `stream_k`
 
@@ -89,7 +89,7 @@ B 预排与工作区初始化在计时外, GEMM 内的写回计入耗时.
 
 **分析** 每个输出块独立领取可交给硬件分派, 但需要重复初始化, 最后一波仍然可能不满.
 
-**策略** 对照[本版代码](../../src/intermediate/wgmma_persistent.cu#L17), 把网格改回 2048 个 CTA, 保持 WGMMA 路径不变. 比较尾部差异和发射开销.
+**策略** 对照[本版代码](../../src/intermediate/wgmma_persistent.cu#L10), 把网格改回 2048 个 CTA, 保持 WGMMA 路径不变. 比较尾部差异和发射开销.
 
 基线 `wgmma_persistent` / B `c01_no_grid`
 

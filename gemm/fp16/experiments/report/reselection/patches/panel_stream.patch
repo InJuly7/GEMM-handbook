@@ -6,8 +6,7 @@
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a grid_312.cu -lcublas -o bench && ./bench
 +// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a panel_stream.cu -lcublas -o bench && ./bench
-@@ -34 +34,10 @@
--__global__ void __launch_bounds__(256) gemm_fp16_grid_312(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
+@@ -33,0 +34,9 @@
 +// Divide the tail evenly in K32 units. A CTA can touch two output tiles.
 +// No spinning: the last arriving slice reduces the saved half2 partials.
 +constexpr int Grid = 312, Full = Grid * 6;
@@ -17,8 +16,18 @@
 +#define ARRIVE_LAST(old, ptr) \
 +    asm volatile("atom.acq_rel.gpu.global.add.u32 %0, [%1], 1;" : "=r"(old) : "l"(ptr) : "memory")
 +
+@@ -34,0 +44 @@
++// 工作区 partials[176,3,8192] 为 uint32 打包 half2, counts[176] 为 uint32 到达计数.
+@@ -37,4 +47,4 @@
+-// 常驻 CTA 按 gridDim.x 步长领取完整块.
+-// dim3 grid(312);
+-// gemm_fp16_grid_312<<<grid, 256, Smem>>>(a, b, c, M, N, K);
+-__global__ void __launch_bounds__(256) gemm_fp16_grid_312(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
++// 前 6 轮整块, 尾部 176 块按 K 分片, 末到 CTA 归约.
++// dim3 grid(Grid);
++// gemm_fp16_panel_stream<<<grid, 256, Smem>>>(a, b, c, M, N, K, partials, counts);
 +__global__ void __launch_bounds__(256) gemm_fp16_panel_stream(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
-@@ -36,2 +45,8 @@
+@@ -42,2 +52,8 @@
 -    // A resident CTA visits tiles separated by the grid size.
 -    for (int tile = blockIdx.x; tile < (M / 128) * (N / 128); tile += gridDim.x) {
 +    unsigned last = 0;
@@ -29,17 +38,16 @@
 +        const int tile = split ? Full + cursor / 256 : blockIdx.x + round * Grid;
 +        const int first = split ? cursor % 256 : 0;
 +        const int count = split ? min(256 - first, end - cursor) : 256;
-@@ -85,3 +100,3 @@
+@@ -91 +107 @@
 -        const int tiles = K / 32;
--#pragma unroll
--        for (int i = 0; i < STAGES - 1; ++i) load_tile(i * 32, i);
 +        const int tiles = count;
-+#pragma unroll
+@@ -93 +109 @@
+-        for (int i = 0; i < STAGES - 1; ++i) load_tile(i * 32, i);
 +        for (int i = 0; i < STAGES - 1; ++i) load_tile((first + i) * 32, i);
-@@ -91 +106 @@
+@@ -97 +113 @@
 -            load_tile(i * 32, i % STAGES);
 +            load_tile((first + i) * 32, i % STAGES);
-@@ -98,0 +114,28 @@
+@@ -104,0 +121,28 @@
 +        }
 +        if (split) {
 +            int index = tile - Full;
@@ -68,30 +76,8 @@
 +                if (parts == 3) value = __hadd2(value, *reinterpret_cast<half2 *>(dst + 16384 + i * 256));
 +                acc[i] = *reinterpret_cast<uint32_t *>(&value);
 +            }
-@@ -182,0 +226,3 @@
-+uint32_t *partials;
-+unsigned *counts;
-+
-@@ -184,2 +230,2 @@
--    dim3 grid(312);
--    gemm_fp16_grid_312<<<grid, 256, Smem>>>(a, b, c, M, N, K);
-+    dim3 grid(Grid);
-+    gemm_fp16_panel_stream<<<grid, 256, Smem>>>(a, b, c, M, N, K, partials, counts);
-@@ -235 +281,3 @@
--    return ok;
-+    std::vector<unsigned> states(Tail);
-+    CHECK(cudaMemcpy(states.data(), counts, Tail * sizeof(unsigned), cudaMemcpyDeviceToHost));
-+    return ok && std::all_of(states.begin(), states.end(), [](unsigned x) { return x == 0; });
-@@ -267 +315 @@
--    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_grid_312, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
-+    if (Smem > 49152) CHECK(cudaFuncSetAttribute(gemm_fp16_panel_stream, cudaFuncAttributeMaxDynamicSharedMemorySize, Smem));
-@@ -272,0 +321,3 @@
-+    CHECK(cudaMalloc(&partials, Tail * Slots * 8192 * sizeof(uint32_t)));
-+    CHECK(cudaMalloc(&counts, Tail * sizeof(unsigned)));
-+    CHECK(cudaMemset(counts, 0, Tail * sizeof(unsigned)));
-@@ -276,0 +328,2 @@
-+        CHECK(cudaFree(partials));
-+        CHECK(cudaFree(counts));
-@@ -295,0 +349,2 @@
-+    CHECK(cudaFree(partials));
-+    CHECK(cudaFree(counts));
+@@ -119,2 +163,2 @@
+-#define FP16_KERNEL gemm_fp16_grid_312
+-#define FP16_RESIDENT 312
++#define FP16_KERNEL gemm_fp16_panel_stream
++#define FP16_TAIL

@@ -5,7 +5,7 @@
 +// matrix_b_async_a_async_b | p08_pad_b | matrix-fragment-load+async-copy+async-copy | B 转置矩阵加载, A 异步搬运, B 异步搬运
 @@ -4 +4 @@
 -// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a matrix_b_async_a.cu -lcublas -o bench && ./bench
-+// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a matrix_b_async_a_async_b.cu -lcublas -o bench && ./bench
-@@ -45 +45 @@
++// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a lab.cu -lcublas -o bench && ./bench
+@@ -51 +51 @@
 -            *reinterpret_cast<int4 *>(bd) = *reinterpret_cast<const int4 *>(bs);
 +            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);

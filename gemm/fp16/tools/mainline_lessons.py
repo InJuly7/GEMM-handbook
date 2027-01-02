@@ -185,7 +185,7 @@ lesson("p08_pad_b", "B 共享行距填充",
        "constexpr int LDB",
        {"conflict": "同列跨行的起始 bank 错开", "short": "共享数据相关的短依赖占比降低", "smem": "每行预留 8 个 half, 共 32 行"},
        "只改变共享内存中 B 的行距, 全局 B 仍连续. 读冲突减少约 75%, 写冲突略有增加, 最终节时 {gain}.",
-       "本轮先比较四个单项.", fragments=("constexpr int LDB", "constexpr int Smem"))
+       "本轮先比较四个单项.", fragments=("constexpr int LDB", "constexpr int BPad"))
 
 lesson("async_a", "只异步搬运 A",
        "A 直接进入共享内存, B 仍经寄存器中转. 提交后立即等待, 不跨块重叠.",
@@ -469,7 +469,9 @@ LESSONS["m00_base"] = dict(
 LESSONS["m01_flat"] = dict(
     title="B 按 K8 分组", summary="预排与读址同时切换, 每个线程仍读 16 B.",
     work="每个 CTA 负责一个输出块. " + SQUARE + MMA_LOAD,
-    cta="128x128x32", warp="64x32x32", stages=2, anchor="const unsigned src =", fragments=DENSE_FRAGMENTS,
+    cta="128x128x32", warp="64x32x32", stages=2, anchor="const unsigned src =",
+    excerpts=(("计时外预排 B", ("dst[n * K + k]",), ("dst[((k / 8)",)),
+              ("计时内取 B", ("const unsigned src =",), ("const unsigned src =",))),
     changes={'read': '观察缓存之后的实际流量', 'readsec': '同一 K8 的相邻列连续', 'reg': '检查新取址的资源代价'}, takeaway="只计 GEMM 节时 {gain}. 需要在计时外先打包 B.")
 
 LESSONS["m02_ring"] = dict(
@@ -662,7 +664,7 @@ LESSONS["grid_312"] = dict(
     **NATIVE_TILE, title="312 个常驻 CTA", summary="用固定网格轮流处理输出块, 缩小 SM 间工作量差异.",
     work=NATIVE_WORK + "每 CTA 按网格步长处理 6 或 7 个完整块.", anchor="tile += gridDim.x",
     excerpts=[("领取输出块", ["const int row = blockIdx.y"], ["tile += gridDim.x", "const int row = tile"]),
-              ("启动配置", ["dim3 grid("], ["dim3 grid("])],
+              ("启动配置", ["dim3 grid(Stripe"], ["#define FP16_RESIDENT", "dim3 grid(FP16_RESIDENT"])],
     changes={"spread": "同一 CTA 继续领取输出块", "wg": "整核管线利用率上升",
              "reg": "额外保留块索引", "指令": "循环和同步增加指令"},
     takeaway="单改调度节时 {gain}. 2048 个块无法等分给 312 个 CTA, 尾轮仍有 176 块.")

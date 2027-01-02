@@ -6,7 +6,7 @@
 
 **本版指标**　67.109 M 条 LDSM 中 x4、x2 各半，按每个 8×8 半精度矩阵一个 128 B 波前估算，[无冲突估算](../../reports.md#metrics)约需 201.33 M 波前。实测 805.33 M，多出的约 604 M 与读冲突计数吻合。
 
-**改哪里**　[B 的转置加载](../../../../src/legacy/shared/tensor_core/ldmatrix.hpp#L50)跨行取数。行距 128 half = 256 B，相邻行跨过 64 个 4 B 字，在 32 个 bank 上起点重复。把 [LDB](../../../../src/legacy/shared/tensor_core/ldmatrix.hpp#L20) 改成 136，使每行起点错开 4 个 bank，读写共用新跨度。先固定 A，隔离 B 的影响。
+**改哪里**　[B 的转置加载](../../../../src/legacy/shared/tensor_core/ldmatrix.hpp#L57)跨行取数。行距 128 half = 256 B，相邻行跨过 64 个 4 B 字，在 32 个 bank 上起点重复。把 [LDB](../../../../src/legacy/shared/tensor_core/ldmatrix.hpp#L27) 改成 136，使每行起点错开 4 个 bank，读写共用新跨度。先固定 A，隔离 B 的影响。
 
 **验证标准**　读冲突和波前应同时大降，LDSM 数不变，HMMA 应高于 64.97%。共享内存只增加 32×8×2 = 512 B，检查占用是否下降。预计收益大。
 
@@ -20,7 +20,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-[A 用 x4](../../../../src/legacy/shared/tensor_core/ldmatrix.hpp#L46)装 4 个 8×8 子块，[B 用 x2.trans](../../../../src/legacy/shared/tensor_core/ldmatrix.hpp#L51)直接给出转置片段，省掉标量移位拼接。普通共享读归零，另有 67.109 M 条 LDSM。
+[A 用 x4](../../../../src/legacy/shared/tensor_core/ldmatrix.hpp#L53)装 4 个 8×8 子块，[B 用 x2.trans](../../../../src/legacy/shared/tensor_core/ldmatrix.hpp#L58)直接给出转置片段，省掉标量移位拼接。普通共享读归零，另有 67.109 M 条 LDSM。
 
 共享读波前仍是 805.33 M，冲突从 537.88 M 增至 604.01 M。寄存器 64 → 89，占用 47.94% → 24.62%。仅看指令条数会高估这一步。
 

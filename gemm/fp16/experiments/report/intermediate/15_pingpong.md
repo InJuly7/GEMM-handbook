@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../../src/intermediate/15_pingpong.cu#L23)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程用 cp.async.ca 将 A 和 B 各两个 16 B 向量搬进共享内存, 每个 K32 提交一组. 先等首槽就绪并同步. 稳态先发下一槽, 再从当前槽读片段计算, 等待完成并同步后交换. 最后算完余块.
+**[执行分工](../../src/intermediate/15_pingpong.cu#L29)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程用 cp.async.ca 将 A 和 B 各两个 16 B 向量搬进共享内存, 每个 K32 提交一组. 先等首槽就绪并同步. 稳态先发下一槽, 再从当前槽读片段计算, 等待完成并同步后交换. 最后算完余块.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,14 +41,16 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../../src/intermediate/15_pingpong.cu#L84)相对基线 [14_slots](../../src/intermediate/14_slots.cu) 的差分节选.
+[本版关键代码](../../src/intermediate/15_pingpong.cu#L90)相对基线 [14_slots](../../src/intermediate/14_slots.cu) 的差分节选.
 
 ```diff
-@@ -48 +47,0 @@
+@@ -54 +53,0 @@
 -        CP_ASYNC_WAIT_GROUP(0);
-@@ -77,2 +76,10 @@
+@@ -83,4 +82,10 @@
 -    for (int k = 0; k < K; k += 32) {
 -        load_tile(k, (k / 32) % 2);
+-        __syncthreads();
+-        compute_tile((k / 32) % 2);
 +    for (int i = 0; i < STAGES - 1; ++i) load_tile(i * 32, i);
 +    CP_ASYNC_WAIT_GROUP(0);
 +    __syncthreads();
@@ -56,9 +58,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 +        load_tile(i * 32, i % STAGES);
 +        compute_tile((i + 1) % STAGES);
 +        CP_ASYNC_WAIT_GROUP(0);
-@@ -80,3 +87,3 @@
--        compute_tile((k / 32) % 2);
--        __syncthreads();
+@@ -88,0 +94,2 @@
 +    for (int i = 0; i < STAGES - 1; ++i) compute_tile((tiles - STAGES + 1 + i) % STAGES);
 ```
 
@@ -84,7 +84,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 每个 K32 的首个 A 片段要等 ldmatrix.x4 完成. 提前加载可让后续搬运发射与片段等待重叠.
 
-**策略** 在[本版计算循环](../../src/intermediate/15_pingpong.cu#L60)换槽同步后先读 A 的首个 K16 片段, 再发下一槽的搬运. 代价是延长寄存器生存期.
+**策略** 在[本版计算循环](../../src/intermediate/15_pingpong.cu#L66)换槽同步后先读 A 的首个 K16 片段, 再发下一槽的搬运. 代价是延长寄存器生存期.
 
 基线 `15_pingpong` / A `next_a`
 
@@ -101,7 +101,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** B 每片寄存器数比 A 少, 提前加载可能以更低的资源开销换取供数改善.
 
-**策略** 在[本版计算循环](../../src/intermediate/15_pingpong.cu#L65)只把 B 的第一个 K16 片段移到换槽同步后, A 保持原序. 观察寄存器压力与矩阵发射.
+**策略** 在[本版计算循环](../../src/intermediate/15_pingpong.cu#L71)只把 B 的第一个 K16 片段移到换槽同步后, A 保持原序. 观察寄存器压力与矩阵发射.
 
 基线 `15_pingpong` / B `q12_only_b`
 

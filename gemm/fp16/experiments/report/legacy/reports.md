@@ -16,16 +16,16 @@
 | SM80 [ldmatrix](shared/reports/ldmatrix.md) | 共享读波前约为理想值的 4 倍 | 先给 B 的共享内存行尾补 8 个 half | [smem_padding](shared/reports/smem_padding.md) | 节时 19.58% |
 | SM80 [smem_padding](shared/reports/smem_padding.md) | 读波前仍多约 134 M | 只改 A 的共享布局，用 XOR 分散半行 | [smem_swizzle](shared/reports/smem_swizzle.md) | 节时 2.79% |
 | SM80 [smem_swizzle](shared/reports/smem_swizzle.md) | 普通全局读、共享写各 16.777 M | 用单级 cp.async 去掉寄存器中转 | [cp_async](shared/reports/cp_async.md) | 节时 8.72% |
-| SM80 [cp_async](shared/reports/cp_async.md) | 长依赖 17.51%，提交后立即等 | 固定 .ca，先测共享双缓冲 | [double_buffer_ca](../../src/legacy/shared/experiments/double_buffer_ca.hpp#L70) | 长依赖下降，耗时增加 2.65% |
+| SM80 [cp_async](shared/reports/cp_async.md) | 长依赖 17.51%，提交后立即等 | 固定 .ca，先测共享双缓冲 | [double_buffer_ca](../../src/legacy/shared/experiments/double_buffer_ca.hpp#L77) | 长依赖下降，耗时增加 2.65% |
 | SM80 [smem_double_buffer](shared/reports/smem_double_buffer.md) | 屏障 19.18%，长依赖仅 0.98% | 三级流水保留一组在途拷贝 | [multistage_pipeline](shared/reports/multistage_pipeline.md) | 节时 2.55% |
 | SM80 [multistage_pipeline](shared/reports/multistage_pipeline.md) | 短依赖 8.21%，长依赖 0.90% | 先固定单套片段，再测预载 | [single_register_buffer](shared/reports/single_register_buffer.md) | 重设基线，下一步测双缓冲 |
 | SM80 [single_register_buffer](shared/reports/single_register_buffer.md) | 短依赖 10.49%，屏障 15.45% | 双套 RA、RB 交替，提前一片加载 | [register_double_buffer](shared/reports/register_double_buffer.md) | 节时 6.69% |
-| SM80 [register_double_buffer](shared/reports/register_double_buffer.md) | 短依赖 0.96%，HMMA 92.32% | 先试蛇形遍历，再拆分访存对照 | [warp_swizzle](../../src/legacy/shared/experiments/warp_swizzle.hpp#L202) | 蛇形遍历未越过噪声 |
+| SM80 [register_double_buffer](shared/reports/register_double_buffer.md) | 短依赖 0.96%，HMMA 92.32% | 先试蛇形遍历，再拆分访存对照 | [warp_swizzle](../../src/legacy/shared/experiments/warp_swizzle.hpp#L209) | 蛇形遍历未越过噪声 |
 | SM80 [leetcuda_hgemm](shared/reports/leetcuda_hgemm.md) | HMMA 92.59%，长依赖 0.14% | 为 WGMMA 对齐布局和调度 | SM90 [mma](standalone/mma.md) | 跨章对齐，不算单项收益 |
 | SM90 [mma](standalone/mma.md) | HMMA 92.47%，每线程 128 个寄存器 | 用 WGMMA 从共享内存直接读取 A、B | [wgmma](standalone/wgmma.md) | 节时 32.60% |
 | SM90 [wgmma](standalone/wgmma.md) | SM 活跃极差 7.29%，尾轮仅 20 块 | 只切最后 20 个 tile 的 K，补齐尾波 | [stream_k](standalone/stream_k.md) | 节时 5.81% |
 | SM90 [stream_k](standalone/stream_k.md) | L2 命中 71.30%，DRAM 读 1.877 GB | 每 8 个 M 块复用 B | [group_m](standalone/group_m.md) | 节时 0.26% |
-| SM90 [group_m](standalone/group_m.md) | 屏障 87.55%，HGMMA 98.54% | 尝试后移第二组 WGMMA 等待 | [split_wait](../../src/legacy/standalone/split_wait.cu#L127) | 未稳定加速，保留 group_m |
+| SM90 [group_m](standalone/group_m.md) | 屏障 87.55%，HGMMA 98.54% | 尝试后移第二组 WGMMA 等待 | [split_wait](../../src/legacy/standalone/split_wait.cu#L121) | 未稳定加速，保留 group_m |
 
 <details>
 <summary>各版计时、直接父版和 NCU 指标数</summary>

@@ -1,7 +1,6 @@
 """Audit fixed-shape runs from test.sh, then check each one-change edge."""
 
 import gzip
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,6 +13,7 @@ out = Path(os.environ.get("OUT", "codex-output/humming-cuda/final"))
 tools = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(tools.parent))
 import experiment_metadata
+import driver
 src = tools.parents[1] / "experiments/src/legacy/standalone"
 cases = ("integer", "uniform")
 rounds = ("fwd", "rev", "aa_fwd", "aa_rev")
@@ -22,7 +22,12 @@ if "warpgroup_store.cu" in (out / "hashes.txt").read_text():
     names += ("warpgroup_store",)
 edges = out / "edges"
 edges.mkdir(exist_ok=True)
-for line in (out / "hashes.txt").read_text().splitlines():
+hashes = (out / "hashes.txt").read_text().splitlines()
+if any(line.endswith("standalone/mma.cu") and line.split()[0] == driver.digest(src / "mma.cu")
+       for line in hashes):
+    for header in (driver.ROOT / "benchmark.hpp", src.parent / "cooperative.hpp"):
+        assert f"{driver.digest(header)}  {header.relative_to(driver.ROOT.parents[1])}" in hashes, header
+for line in hashes:
     digest, file = line.split()
     target = Path(file)
     for prefix in ("gemm/fp16/legacy", "gemm/fp16/experiments/src/legacy"):
@@ -34,17 +39,14 @@ for line in (out / "hashes.txt").read_text().splitlines():
         target = src.parent / "shared" / target.relative_to("SM80")
     elif target.parts[0] == "SM90":
         target = src.parent / target.relative_to("SM90")
-    elif target.parts[0] in {"shared", "standalone"}:
+    elif target.parts[0] in {"shared", "standalone", "cooperative.hpp"}:
         target = src.parent / target
     if file == "SM90/standalone/test.sh" and (out / "test.sh").is_file():
         target = out / "test.sh"  # Snapshot from before scripts moved to tools/.
-    data = target.read_bytes()
-    if target.parent == src or target.parent == src.parent / "shared/experiments":
-        if hashlib.sha256(data).hexdigest() != digest:
-            data = experiment_metadata.previous_source(target)
-    if target.suffix in {".cu", ".hpp"} and hashlib.sha256(data).hexdigest() != digest:
-        data = data.replace("// 思路来源: ".encode(), b"// ", 1).replace(b"../shared/main.cu", b"SM80/main.cu", 1)
-    assert hashlib.sha256(data).hexdigest() == digest, file
+    if target.suffix in {".cu", ".hpp"}:
+        assert driver.matches_legacy(target, digest), file
+    else:
+        assert driver.digest(target) == digest, file
 
 
 def samples(n, r, case):
@@ -82,7 +84,7 @@ for i, n in enumerate(("register_reuse", *names)):
     assert ("HMMA.16816.F16" in sass) == (i < 2)
     assert ("ATOM.E.ADD.F16x2" in sass) == (i >= 3)
     if i:
-        assert not re.search(r'^\s*#include\s*"', (src / f"{n}.cu").read_text(), re.M)
+        assert '#include "../cooperative.hpp"' in (src / f"{n}.cu").read_text()
         mem = out / f"{n}.memcheck"
         if mem.exists():
             assert "ERROR SUMMARY: 0 errors" in mem.read_text()

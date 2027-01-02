@@ -2,7 +2,7 @@
 
 **三级缓冲中放宽到 wait_group 1，尾段仍排空**
 
-[路线表](README.md) · [本版代码](../../src/controls/q08_wait1.cu#L91) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L414) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/controls/q08_wait1.cu#L97) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L414) · [测试口径](../../../README.md)
 
 **稳定加速**　随机输入 6.3316 ms，86.83 TFLOP/s。
 
@@ -52,7 +52,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `q08_wait1.cu:75` 占 253333/422083 个 PC 样本，其中 `math_pipe_throttle` 有 224860 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `q08_wait1.cu:75` 占 253333/422083 个 PC 样本，其中 `math_pipe_throttle` 有 224860 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HMMA ×96、LDGDEPBAR ×3、LDGSTS ×12、LDSM ×48、STG ×32。下表来自动态计数器。
 
@@ -87,6 +87,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet gemm/fp16/experiments/src/controls/q08_wait1.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet/q08_wait1.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `f96ed4d38a459c4a4ebdb14e12e973042ec69901bd73ed5f3688953a31d6ca15`。
+源码 SHA-256 为 `ec63d7ee979ac319b7e546393eeeda821f07415342f691728df7d9506f3c22bc`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `ff0209b4272978b3df03bd76abc04c35b8a63521cc356d5f4e1311cd26534b47`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `ff0209b4272978b3df03bd76abc04c35b8a63521cc356d5f4e1311cd26534b47`。

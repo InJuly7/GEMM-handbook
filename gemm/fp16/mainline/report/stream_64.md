@@ -20,7 +20,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `partials` | 工作区 | [176, 3, 8192] | uint32 | 每项打包两个 FP16 |
 | `counts` | 工作区 | [176] | unsigned | 每块一个到达计数器, 末到者复位 |
 
-**[执行分工](../stream_64.cu#L43)** 256 线程按 16 B 搬运 A/B, cp.async 提交后等待并在 CTA 内同步. 两个 warpgroup 沿 M 各算 64 行, 每个 K32 发两条 K16 WGMMA SS. 等待组完成后复用共享槽. 每 warp 写 16 行, 每线程持有 32 对 FP16. 前六轮每 CTA 独立写回. 尾波按 145 个 K32 为一段分配, 跨块时分别处理. 各片写出 partials, CTA 同步后线程 0 用 GPU 范围 acq_rel 原子计数. 末到 CTA 按片序归约并覆盖写回. 工作区共 17,302,208 B, 分配与初始清零在计时外, 部分和、复位和归约在计时内.
+**[执行分工](../stream_64.cu#L50)** 256 线程按 16 B 搬运 A/B, cp.async 提交后等待并在 CTA 内同步. 两个 warpgroup 沿 M 各算 64 行, 每个 K32 发两条 K16 WGMMA SS. 等待组完成后复用共享槽. 每 warp 写 16 行, 每线程持有 32 对 FP16. 前六轮每 CTA 独立写回. 尾波按 145 个 K32 为一段分配, 跨块时分别处理. 各片写出 partials, CTA 同步后线程 0 用 GPU 范围 acq_rel 原子计数. 末到 CTA 按片序归约并覆盖写回. 工作区共 17,302,208 B, 分配与初始清零在计时外, 部分和、复位和归约在计时内.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -48,15 +48,15 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ```diff
 @@ 驻留约束 @@
-- grid_312.cu#L34  __global__ void __launch_bounds__(256) gemm_fp16_grid_312(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
-+ stream_64.cu#L43  __global__ void __launch_bounds__(256, 4) gemm_fp16_stream_64(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
+- grid_312.cu#L40  __global__ void __launch_bounds__(256) gemm_fp16_grid_312(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K) {
++ stream_64.cu#L50  __global__ void __launch_bounds__(256, 4) gemm_fp16_stream_64(const half *__restrict__ A, const half *__restrict__ B, half *__restrict__ C, int M, int N, int K, uint32_t *partials, unsigned *counts) {
 @@ 任务粒度 @@
-- grid_312.cu#L37  for (int tile = blockIdx.x; tile < (M / 128) * (N / 128); tile += gridDim.x) {
+- grid_312.cu#L43  for (int tile = blockIdx.x; tile < (M / 128) * (N / 128); tile += gridDim.x) {
 + stream_64.cu#L37  constexpr int Tail = 2048 - Full, Step = (Tail * 256 + Grid - 1) / Grid;
-+ stream_64.cu#L52  const int count = split ? min(256 - first, end - cursor) : 256;
++ stream_64.cu#L59  const int count = split ? min(256 - first, end - cursor) : 256;
 @@ 末到归约 @@
-+ stream_64.cu#L127  ARRIVE_LAST(old, counts + index);
-+ stream_64.cu#L139  if (parts == 3) value = __hadd2(value, *reinterpret_cast<half2 *>(dst + 16384 + i * 256));
++ stream_64.cu#L134  ARRIVE_LAST(old, counts + index);
++ stream_64.cu#L146  if (parts == 3) value = __hadd2(value, *reinterpret_cast<half2 *>(dst + 16384 + i * 256));
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -80,7 +80,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 尾波有两次包围投票的同步, 仅减少尾段开销可能不足以改变整核耗时.
 
-**策略** 对照[本版代码](../stream_64.cu#L132), 去掉投票前后两个冗余屏障, 保留部分和写后同步及 CTA 投票.
+**策略** 对照[本版代码](../stream_64.cu#L139), 去掉投票前后两个冗余屏障, 保留部分和写后同步及 CTA 投票.
 
 基线 `stream_64`, 优化版 `vote_only`. NCU 独立采集.
 

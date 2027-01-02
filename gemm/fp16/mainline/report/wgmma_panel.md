@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../wgmma_panel.cu#L34)** 256 线程按 16 B 搬运 A/B, cp.async 提交后等待并在 CTA 内同步. 两个 warpgroup 沿 M 各算 64 行, 每个 K32 发两条 K16 WGMMA SS. 等待组完成后复用共享槽. 每 warp 写 16 行, 每线程持有 32 对 FP16. 一个 CTA 负责一个输出块.
+**[执行分工](../wgmma_panel.cu#L39)** 256 线程按 16 B 搬运 A/B, cp.async 提交后等待并在 CTA 内同步. 两个 warpgroup 沿 M 各算 64 行, 每个 K32 发两条 K16 WGMMA SS. 等待组完成后复用共享槽. 每 warp 写 16 行, 每线程持有 32 对 FP16. 一个 CTA 负责一个输出块.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -42,19 +42,19 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../wgmma_panel.cu#L45)相对基线 [next_a](../next_a.cu) 的差分节选.
+[本版关键代码](../wgmma_panel.cu#L50)相对基线 [next_a](../next_a.cu) 的差分节选.
 
 ```diff
 @@ B 共享布局 @@
-- next_a.cu#L33  constexpr int LDB = 136;
-+ wgmma_panel.cu#L46  return (n / 64) * 1024 + k * 64 + ((n % 64) ^ ((k % 8) * 8));
+- next_a.cu#L39  constexpr int LDB = 136;
++ wgmma_panel.cu#L51  return (n / 64) * 1024 + k * 64 + ((n % 64) ^ ((k % 8) * 8));
 @@ 取数与计算 @@
-- next_a.cu#L67  LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
-- next_a.cu#L75  HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
-+ wgmma_panel.cu#L75  uint64_t db = (1ull << 62) | (64ull << 32) | (128ull << 16) | (b >> 4);
-+ wgmma_panel.cu#L76  WGMMA_M64N128K16_F16F16F16(acc, da, db);
+- next_a.cu#L73  LDMATRIX_X2_T(rb[j][0], rb[j][1], addr);
+- next_a.cu#L81  HMMA16816(acc[i][j][0], acc[i][j][1], ra[i][0], ra[i][1], ra[i][2], ra[i][3], rb[j][0], rb[j][1], acc[i][j][0], acc[i][j][1]);
++ wgmma_panel.cu#L80  uint64_t db = (1ull << 62) | (64ull << 32) | (128ull << 16) | (b >> 4);
++ wgmma_panel.cu#L81  WGMMA_M64N128K16_F16F16F16(acc, da, db);
 @@ 等待 @@
-+ wgmma_panel.cu#L79  WGMMA_WAIT_GROUP(0);
++ wgmma_panel.cu#L84  WGMMA_WAIT_GROUP(0);
 ```
 
 | 关键变化 | 基线 | 本版 | 与代码的关系 |
@@ -79,7 +79,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 固定工作队列可减少短 CTA 交接, 数量过少会限制并发.
 
-**策略** 对照[本版代码](../wgmma_panel.cu#L36), 按每 SM 平均 1 个 CTA 启动, 网格步长领取完整块.
+**策略** 对照[本版代码](../wgmma_panel.cu#L41), 按每 SM 平均 1 个 CTA 启动, 网格步长领取完整块.
 
 基线 `wgmma_panel`, 优化版 `grid_78`. NCU 独立采集.
 
@@ -97,7 +97,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 固定工作队列可减少短 CTA 交接, 数量过少会限制并发.
 
-**策略** 对照[本版代码](../wgmma_panel.cu#L36), 按每 SM 平均 2 个 CTA 启动, 网格步长领取完整块.
+**策略** 对照[本版代码](../wgmma_panel.cu#L41), 按每 SM 平均 2 个 CTA 启动, 网格步长领取完整块.
 
 基线 `wgmma_panel`, 优化版 `grid_156`. NCU 独立采集.
 
@@ -115,7 +115,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 固定工作队列可减少短 CTA 交接, 数量过少会限制并发.
 
-**策略** 对照[本版代码](../wgmma_panel.cu#L36), 按每 SM 平均 3 个 CTA 启动, 网格步长领取完整块.
+**策略** 对照[本版代码](../wgmma_panel.cu#L41), 按每 SM 平均 3 个 CTA 启动, 网格步长领取完整块.
 
 基线 `wgmma_panel`, 优化版 `grid_234`. NCU 独立采集.
 
@@ -133,7 +133,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 固定工作队列可减少短 CTA 交接, 数量过少会限制并发.
 
-**策略** 对照[本版代码](../wgmma_panel.cu#L36), 按每 SM 平均 4 个 CTA 启动, 网格步长领取完整块.
+**策略** 对照[本版代码](../wgmma_panel.cu#L41), 按每 SM 平均 4 个 CTA 启动, 网格步长领取完整块.
 
 基线 `wgmma_panel`, 优化版 `grid_312`. NCU 独立采集.
 
@@ -151,7 +151,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 减少循环控制可能提高发射率, 也可能增大代码.
 
-**策略** 对照[本版代码](../wgmma_panel.cu#L89), 展开 K32 外循环两次, 复查实际指令量.
+**策略** 对照[本版代码](../wgmma_panel.cu#L94), 展开 K32 外循环两次, 复查实际指令量.
 
 基线 `wgmma_panel`, 优化版 `wg_unroll`. NCU 独立采集.
 
@@ -167,7 +167,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 **分析** 缩短 B 重用距离, 代价是网格解码.
 
-**策略** 对照[本版代码](../wgmma_panel.cu#L36), 沿 N 每 2048 列分条.
+**策略** 对照[本版代码](../wgmma_panel.cu#L41), 沿 N 每 2048 列分条.
 
 基线 `wgmma_panel`, 优化版 `wg_stripe`. NCU 独立采集.
 

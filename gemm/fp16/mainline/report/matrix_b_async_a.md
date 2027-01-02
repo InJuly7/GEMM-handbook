@@ -18,7 +18,7 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 | `B` | 输入 | [8192, 8192] | FP16 | 行主序, 行跨度 N |
 | `C` | 输出 | [4096, 8192] | FP16 | 行主序, 覆盖写回 |
 
-**[执行分工](../matrix_b_async_a.cu#L23)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程对 A 和 B 各搬两个 16 B 向量. A 异步, B 同步. 提交并等待后做 CTA 同步, 用 ldmatrix 取 A 和转置 B.
+**[执行分工](../matrix_b_async_a.cu#L29)** 8 个 warp 排成 2x4, 各管 64x32 输出. 每个 K32 分两次 K16, 每次由全 warp 执行 4x4 条 m16n8k16. 每线程累加 64 个 FP16 元素, 以相隔 8 行的两组 half2 分片写回. 每线程对 A 和 B 各搬两个 16 B 向量. A 异步, B 同步. 提交并等待后做 CTA 同步, 用 ldmatrix 取 A 和转置 B.
 
 | 执行配置 | 本版 | 资源 | 本版 |
 |---|---|---|---|
@@ -41,12 +41,12 @@ H20-3e, 78 SM. 主测为均匀随机输入, 小整数为保护组. 只计 GEMM, 
 
 ### 本版改了什么
 
-[本版关键代码](../matrix_b_async_a.cu#L66)相对基线 [async_a](../async_a.cu) 的差分节选.
+[本版关键代码](../matrix_b_async_a.cu#L72)相对基线 [async_a](../async_a.cu) 的差分节选.
 
 ```diff
 @@ -14,0 +15 @@
 +#define LDMATRIX_X2_T(R0, R1, addr) asm volatile("ldmatrix.sync.aligned.x2.trans.m8n8.shared.b16 {%0, %1}, [%2];\n" : "=r"(R0), "=r"(R1) : "r"(addr))
-@@ -65,5 +65,2 @@
+@@ -71,5 +71,2 @@
 -#pragma unroll
 -                for (int h = 0; h < 2; ++h) {
 -                    int r = (lane % 4) * 2 + h * 8, c = wn + 8 * j + lane / 4;

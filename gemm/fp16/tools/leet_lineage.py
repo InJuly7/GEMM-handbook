@@ -1,5 +1,6 @@
 """Check the LeetCUDA path independently of the old restoration order."""
 import re
+import driver
 
 
 def features(s):
@@ -81,7 +82,8 @@ def verify_sources(files, plan):
             prev = name
         point = spec["point"].removeprefix("control-")
         s = src.read_text()
-        common = s.split("constexpr int Smem = ", 1)[1].split("\n", 1)[1]
+        driver.verify_layout(src)
+        common = s.split("constexpr int BPad = ", 1)[1].split("\n", 1)[1].replace("../../../benchmark.hpp", "../benchmark.hpp")
         if harness is None:
             harness = common
         if common != harness:

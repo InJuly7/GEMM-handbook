@@ -2,7 +2,7 @@
 
 **A 的协作搬运改用 16 B 向量**
 
-[路线表](README.md) · [本版代码](../../src/restore/l05_vector_a.cu#L22) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L241) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l05_vector_a.cu#L28) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L241) · [测试口径](../../../README.md)
 
 **稳定加速**　随机输入 20.9633 ms，26.22 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　普通全局读 M 为 75.497，普通共享写 M 为 75.497。同批参照 [l_ref](l_ref.md) 分别为 0 和 0。
 
-**改哪里**　[只改这一项](../../src/restore/l06_vector_b.cu#L23)。B 向量搬运减少标量指令，比较读扇区及写共享开销。
+**改哪里**　[只改这一项](../../src/restore/l06_vector_b.cu#L29)。B 向量搬运减少标量指令，比较读扇区及写共享开销。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -59,7 +59,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `cuda_fp16.hpp:2604` 占 691792/1531098 个 PC 样本，其中 `short_scoreboard` 有 339001 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `cuda_fp16.hpp:2604` 占 691792/1531098 个 PC 样本，其中 `short_scoreboard` 有 339001 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HFMA2 ×131、LDG ×16、STG ×32。下表来自动态计数器。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l05_vector_a.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l05_vector_a.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `22719f114bfd757b0fc6b06973a75832a435d71ac6012316535265adb0dace3e`。
+源码 SHA-256 为 `cacf5f29a8aea9418bac01b9837338d3fa685d8e5d6815b652e93ba7fe063d84`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `fa3d018c20cc17424676a1afda7c4ac2ffea184851d477678d9543ee94a22ec1`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `fa3d018c20cc17424676a1afda7c4ac2ffea184851d477678d9543ee94a22ec1`。

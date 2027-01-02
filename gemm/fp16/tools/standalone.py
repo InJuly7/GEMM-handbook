@@ -1,5 +1,6 @@
 """Audit the dense CUDA paths without importing Humming or its build system."""
 import re
+import driver
 
 HEADERS = {
     "cuda.h", "cuda_runtime.h", "cuda_fp16.h", "cublas_v2.h", "algorithm",
@@ -26,7 +27,7 @@ def features(code):
     if math != bm * bn * 32 // (64 * wn) or stages not in (2, 3):
         raise ValueError("inconsistent pipeline or warp partition")
     flags = {
-        "flat-b": "dst[((k / 8) * N + n) * 8 + k % 8] = src[i];" in code,
+        "flat-b": "#define FP16_FLAT_B" in code,
         "stages": stages == 3,
         "unroll-consumer": "ConsumerUnroll = 3;" in code,
         "persistent": grid != 2048,
@@ -52,7 +53,7 @@ def features(code):
         "wg-store": "BAR_SYNC(wg + 1" in code,
         "split-wait": "mma.issue(stage_addr(stage), k16, warp);\n                if (k16" in code,
         "no-a-xor": "TMA_LOAD_3D(dst, &mapA" in code,
-        "no-c-xor": "BM, BN / 64},\n                      CU_TENSOR_MAP_SWIZZLE_NONE" in code,
+        "no-c-xor": "#define FP16_PLAIN_C" in code,
         "early_scale": "if (step == 0) load_channel();" in code,
         "grid78": grid == 78,
         "bounds": "__launch_bounds__(Threads)" in code,
@@ -77,13 +78,14 @@ def kernel_name(src):
 def verify_source(src):
     code = src.read_text()
     includes = re.findall(r"^\s*#\s*include\b[ \t]*(.*)$", code, re.M)
-    if not includes or any(h not in {f"<{x}>" for x in HEADERS} for h in includes):
+    if any(h.startswith("<") and h not in {f"<{x}>" for x in HEADERS} for h in includes):
         raise ValueError(f"non-SDK dependency in {src}")
     if any(x in code for x in (" -I", "HUMMING_", "KernelContext", "TuningConfig")):
         raise ValueError(f"stale template or build dependency in {src}")
     entry = kernel_name(src)
-    for symbol in ("int main(", f"void {entry}(", "cublasGemmEx(", "cudaEventElapsedTime(", "validate(",
-                   f"cudaFuncSetAttribute({entry},", f"{entry}<<<Grid, Threads, Smem>>>", src.name,
+    if driver.verify_layout(src) != entry:
+        raise ValueError(f"wrong GEMM entry in {src}")
+    for symbol in (f"void {entry}(", "#define FP16_PACKED_ARGS ", src.name,
                    "SPDX-License-Identifier:", "2c3631b", "Apache-2.0", "GPL-3.0"):
         if symbol not in code:
             raise ValueError(f"{src} missing {symbol}")

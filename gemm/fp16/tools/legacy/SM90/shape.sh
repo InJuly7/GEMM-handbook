@@ -25,7 +25,7 @@ fi
 idle
 test ! -f "$d/trial0.json" || { echo "Choose a new SHAPE_OUT directory" >&2; exit 1; }
 { nvcc --version; ncu --version; nvidia-smi; } > "$d/env.txt"
-sha256sum tools/SM90/{bench.py,variants.py,shape.py,shape.sh} dispatch/bridge.cu shared/{main.cu,cublas.cu} > "$d/hashes.txt"
+sha256sum tools/SM90/{bench.py,variants.py,shape.py,shape.sh} dispatch/bridge.cu shared/{main.cu,cublas.cu,benchmark.hpp} > "$d/hashes.txt"
 nvidia-smi --query-gpu=timestamp,index,name,clocks.sm,clocks.mem,power.draw,utilization.gpu,memory.used --format=csv -lms 100 > "$d/gpu.csv" &
 mon=$!
 trap 'kill "$mon" 2>/dev/null || true' EXIT

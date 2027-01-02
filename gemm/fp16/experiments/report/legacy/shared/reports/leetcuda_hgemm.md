@@ -6,13 +6,13 @@
 
 **本版指标**　长依赖仅 0.14%，HMMA 已达本路径峰值的 92.59%。H20 的 [NCU 峰值计数](../../reports.md#metrics)中，稠密 FP16 HGMMA 为 1024，HMMA 为 682.67，前者约为 1.5 倍。换计算路径比继续调预取更有潜力。
 
-**改哪里**　保留 [16×8×16 MMA](../../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L207)，在 [SM90 的 MMA 基线](../../standalone/mma.md) 先对齐预排 B、常驻网格和单位缩放写回。再让 [WGMMA](../../standalone/wgmma.md) 用共享描述符取代寄存器片段，隔离计算路径的变化。
+**改哪里**　保留 [16×8×16 MMA](../../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L214)，在 [SM90 的 MMA 基线](../../standalone/mma.md) 先对齐预排 B、常驻网格和单位缩放写回。再让 [WGMMA](../../standalone/wgmma.md) 用共享描述符取代寄存器片段，隔离计算路径的变化。
 
 **验证标准**　同布局下，LDSM 应从约 67 M 降至 0，整核 TFLOP/s 应提高。两条管线各有峰值，比较绝对吞吐和耗时。预计 H20 上潜力大，重排成本另计。
 
 **实验回看**　同轮 register_reuse 为 6.19302 ms，独立 MMA 为 6.19525 ms。基线切换没有明显收益。随后 MMA → WGMMA 为 4.17550 ms，节时 32.60%。这条路径要求 SM90a。
 
-**待验证**　若保留原计算路径，优先测 [写回 lane 分工](../../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L398)。输出 67.109 MB，紧排下限约 2.097 M 扇区，实际 4.185 M。尝试让相邻 lane 写同一行的两个相邻 16 B，并检查 shuffle 开销。该改法尚未测，预计收益小，置信度低。
+**待验证**　若保留原计算路径，优先测 [写回 lane 分工](../../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L405)。输出 67.109 MB，紧排下限约 2.097 M 扇区，实际 4.185 M。尝试让相邻 lane 写同一行的两个相邻 16 B，并检查 shuffle 开销。该改法尚未测，预计收益小，置信度低。
 
 ## 本版改动与证据
 
@@ -22,7 +22,7 @@
 
 H20-3e · M×N×K = 4096×8192×8192 · FP16 输入、累加和输出 · A、B、C 行主序。全量对照 cuBLAS FP32，小整数完全一致，均匀随机最大相对 L2 为 0.3318%（限 2%）。
 
-[CTA 按列分条](../../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L34)使 2048 列内的 tile 相邻执行。[奇数行反向遍历](../../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L206)改变 MMA 顺序。[写回](../../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L390)用 shuffle 汇聚四个 lane，复用 RA 暂存，由每四个 lane 中的一个做 128 位写。
+[CTA 按列分条](../../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L41)使 2048 列内的 tile 相邻执行。[奇数行反向遍历](../../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L213)改变 MMA 顺序。[写回](../../../../src/legacy/shared/pipeline/leetcuda_hgemm.hpp#L397)用 shuffle 汇聚四个 lane，复用 RA 暂存，由每四个 lane 中的一个做 128 位写。
 
 相对双寄存器版，L2 命中 69.81% → 87.40%，DRAM 读 3.622 → 1.292 GB，HMMA 仅 92.32% → 92.59%。collective_store 和 register_reuse 均用 96 个寄存器，复用变量未再降低分配量。
 

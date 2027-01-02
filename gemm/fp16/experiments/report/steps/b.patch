@@ -4,16 +4,15 @@
 -// p08_pad_b | p07_ld_a | smem-padding | B 行宽从 128 增至 136
 +// async_b | p08_pad_b | async-copy | B 异步搬运
 @@ -4 +4 @@
--// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a p08_pad_b.cu -lcublas -o bench && ./bench
-+// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a async_b.cu -lcublas -o bench && ./bench
+-// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a pad_b.cu -lcublas -o bench && ./bench
++// nvcc -O3 -lineinfo -std=c++17 -arch=sm_90a b.cu -lcublas -o bench && ./bench
 @@ -9,0 +10,3 @@
 +#define CP_ASYNC_COMMIT_GROUP() asm volatile("cp.async.commit_group;\n" ::)
 +#define CP_ASYNC_WAIT_GROUP(n) asm volatile("cp.async.wait_group %0;\n" ::"n"(n))
 +#define CP_ASYNC_CA(dst, src, bytes) asm volatile("cp.async.ca.shared.global [%0], [%1], %2;\n" ::"r"(dst), "l"(src), "n"(bytes))
-@@ -41,2 +44,4 @@
+@@ -47 +50 @@
 -            *reinterpret_cast<int4 *>(bd) = *reinterpret_cast<const int4 *>(bs);
--        }
 +            CP_ASYNC_CA(uint32_t(__cvta_generic_to_shared(bd)), bs, 16);
-+        }
+@@ -48,0 +52,2 @@
 +        CP_ASYNC_COMMIT_GROUP();
 +        CP_ASYNC_WAIT_GROUP(0);

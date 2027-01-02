@@ -6,7 +6,7 @@
 
 [计时原始批均值](transition.json) / [复测脚本](../../../tools/transition.sh) / [校验与复算](../../../tools/transition.py)
 
-两版均为交付源码, H20-3e 同一张卡, CUDA 12.8.93. primary 用原种子 0x12345678 和 0x9abcdef0, confirm 仅替换为 0x51ab03f7 和 0xc26ed941 后重编. 两轮均核对整数逐项相等、随机相对 L2 不超过 0.02. 不含输入生成、B 预排、参考和校验. 每序预热 5 次, 7 批各 3 次. 每版另跑两序 A/A, 取两版各自 A/A 中位数之比偏离 1 的最大值为 N.
+两版均为公共驱动提取前的源码, H20-3e 同一张卡, CUDA 12.8.93. primary 用原种子 0x12345678 和 0x9abcdef0, confirm 仅替换为 0x51ab03f7 和 0xc26ed941 后重编. 两轮均核对整数逐项相等、随机相对 L2 不超过 0.02. 不含输入生成、B 预排、参考和校验. 每序预热 5 次, 7 批各 3 次. 每版另跑两序 A/A, 取两版各自 A/A 中位数之比偏离 1 的最大值为 N.
 
 每版原输入与新输入的目标指令分别与其 NCU 归档一致. 下方 cp 批仅用于后续候选和下一步比较. 原始日志见 `codex-output/fp16-transition-KmSwZZ2P/timing/{primary,confirm}/`.
 
@@ -27,9 +27,10 @@
 
 目标函数静态 SASS 为 HMMA ×32、LDGDEPBAR ×3、LDGSTS ×9、LDSM ×24、STG ×8.
 
-- 发布源码 SHA-256 `ee75e5b8ba1082e74ff197942d50e1c2d8a926f6d1befdf0b024d1660f899b25`
+- 提取前源码 SHA-256 `ee75e5b8ba1082e74ff197942d50e1c2d8a926f6d1befdf0b024d1660f899b25`
+- 当前 .cu SHA-256 `1f2a6b47601ee627143371291e29b7b367d810d4a37f54238a9cf65cadd755c6`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
 - 采样源码 SHA-256 `52daedc5e25d73fb1eb7580098db4722bd93317185924fbc58129dd3ed7145a5`
-- 两版目标指令编码 SHA-256 均为 `f9eb4d8d9ec8a319069b26b928d5c9f35fcf3c40f336bf02678b03c3524407fd`
+- 提取前后目标指令编码 SHA-256 均为 `f9eb4d8d9ec8a319069b26b928d5c9f35fcf3c40f336bf02678b03c3524407fd`
 - 改写前模板版目标指令编码 SHA-256 `2d48afe00767d3ba7379c522c346abd55f35647d2fe3ae06ca6f1d2f2462fdd3`
 
 ### mma_prepacked -> 18_flat_b

@@ -2,7 +2,7 @@
 
 **下一轮开始前先取 B 首片段**
 
-[路线表](README.md) · [本版代码](../../src/restore/l23_next_b.cu#L85) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L447) · [测试口径](../../../README.md)
+[路线表](README.md) · [本版代码](../../src/restore/l23_next_b.cu#L91) · [思路来源 · LeetCUDA](https://github.com/xlite-dev/LeetCUDA/blob/8cf84d6182d7a540ad882f525ff511f04068bca6/kernels/hgemm/mma/swizzle/hgemm_mma_stage_swizzle.cu#L447) · [测试口径](../../../README.md)
 
 **稳定加速**　随机输入 6.1316 ms，89.66 TFLOP/s。
 
@@ -16,7 +16,7 @@
 
 **本版指标**　HMMA FP16 峰值比 % 为 93.531，计算限流 PC % 为 75.111。同批参照 [l_ref](l_ref.md) 分别为 92.605 和 81.3。
 
-**改哪里**　[只改这一项](../../src/restore/l24_snake.cu#L79)。奇数行倒序以复用相邻 MMA 操作数，关注计算管线。
+**改哪里**　[只改这一项](../../src/restore/l24_snake.cu#L85)。奇数行倒序以复用相邻 MMA 操作数，关注计算管线。
 
 **验证标准**　固定输入、精度和计时边界。核对上述信号和资源代价，以两组输入的四次配对节时均超过噪声为准。单次 PC 采样不足以预测整核节时。
 
@@ -59,7 +59,7 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 ## NCU 分解
 
-最热源行 `l23_next_b.cu:80` 占 322236/408229 个 PC 样本，其中 `math_pipe_throttle` 有 298218 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
+采样时最热源行 `l23_next_b.cu:80` 占 322236/408229 个 PC 样本，其中 `math_pipe_throttle` 有 298218 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。
 
 目标函数静态 SASS 摘要为 HMMA ×96、LDGDEPBAR ×3、LDGSTS ×12、LDSM ×48、STG ×32。下表来自动态计数器。
 
@@ -94,6 +94,6 @@ H20-3e，M×N×K 为 4096×8192×8192。FP16 输入、累加和输出。只计 G
 
 运行 `OUT=codex-output/fp16-$(date +%s) bash gemm/fp16/tools/run.sh leet_experiments gemm/fp16/experiments/src/restore/l23_next_b.cu`。目标 grid 共 2048 CTA，每 CTA 256 线程。KDA 118/123，原始指标 2133。本地采集在 `codex-output/fp16/leet_experiments/l23_next_b.ncu-rep`，同名目录保存四轮日志和 SASS。
 
-源码 SHA-256 为 `8d069720e35a805bbdf9aad86a73ecf09594a72df8c734ff6ceb54e4319f74e8`。
+源码 SHA-256 为 `45161f40026a75cc68b2b87a46f97816063f7125670f3bcde11f2714d28fe50c`。
 
-采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 `a2c3d2fd9fe1519b2b8684b46be34b8ff724e540578723ae152f3945304eea62`。
+文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 `a2c3d2fd9fe1519b2b8684b46be34b8ff724e540578723ae152f3945304eea62`。

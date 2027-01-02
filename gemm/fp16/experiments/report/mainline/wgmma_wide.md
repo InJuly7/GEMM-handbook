@@ -6,9 +6,10 @@
 
 目标函数静态 SASS 为 HGMMA ×32、LDGDEPBAR ×7、LDGSTS ×51、SHFL ×64、STG ×16.
 
-- 发布源码 SHA-256 `8d4c6bdd4dcb1cd748d3ce10cd6912abe50a5ed1cdef911121a705df3f56617c`
+- 提取前源码 SHA-256 `8d4c6bdd4dcb1cd748d3ce10cd6912abe50a5ed1cdef911121a705df3f56617c`
+- 当前 .cu SHA-256 `daa79f6d349712995403d7b24c5675bf4bda925a76d32d9a2c257bf216ec6ebb`, 公共头见[迁移清单](../../../tools/driver_manifest.json)
 - 采样源码 SHA-256 `2ee3db24ab02aa5beddf9de3e4ac54713153cf55382a1a75ef711e8e154e3fa6`
-- 两版目标指令编码 SHA-256 均为 `7ed3561acb843a87923e067bb1577269c00e94a8c63a3b364444527600ef67e1`
+- 提取前后目标指令编码 SHA-256 均为 `7ed3561acb843a87923e067bb1577269c00e94a8c63a3b364444527600ef67e1`
 - 改写前模板版目标指令编码 SHA-256 `e4fe06c7bfce864033c4881a1aae90618f10d46cafb18a524a9466adb9ec5db0`
 
 ### consumer_unroll -> wgmma_wide

@@ -117,7 +117,9 @@ def line(track, name, parent):
     diff = SequenceMatcher(None, lines(parent), s, autojunk=False)
     for op, _, _, a, b in diff.get_opcodes():
         if op != "equal" and a > 5:
-            return a + 1
+            for i in range(a, max(b, a + 1)):
+                if i < len(s) and s[i].strip() and not s[i].strip().startswith(("//", "#define FP16_KERNEL")):
+                    return i + 1
     raise ValueError(name)
 
 
@@ -324,7 +326,7 @@ def build(track, root):
         if n in MAINLINE and Path(file).name == n + ".cu":
             file = MAINLINE[n].name
         total = int(raw["smsp__pcsamp_sample_count"])
-        page += ["", "## NCU 分解", "", f"最热源行 `{file}:{lineno}` 占 {samples}/{total} 个 PC 样本，"
+        page += ["", "## NCU 分解", "", f"采样时最热源行 `{file}:{lineno}` 占 {samples}/{total} 个 PC 样本，"
                  f"其中 `{stall}` 有 {count} 个。采样位置包含编译器行号映射和等待，不能直接解释为该行可节省的时间。", "",
                  f"目标函数静态 SASS 摘要为 {asm[n][0]}。下表来自动态计数器。", "",
                  f"| [指标定义]({relpath(METRICS, dest)}) | " + " | ".join(PAGES[m].stem for m in group) + " |", "|---|" + "---:|" * len(group)]
@@ -344,7 +346,7 @@ def build(track, root):
                  f"本地采集在 `{d}/{n}.ncu-rep`，同名目录保存四轮日志和 SASS。", "",
                  f"源码 SHA-256 为 `{digest}`。"]
         if measured != digest:
-            page += ["", "采样后仅更新文件头注释。已按采样时的注释核验 SHA-256 "
+            page += ["", "文件头、启动说明和公共驱动已更新. [提取前后指纹](../../../tools/driver_manifest.json)核对通过, 采样 SHA-256 "
                      f"`{measured}`。"]
         save(PAGES[n], page)
     save_index(track, index, experiment_rows)
